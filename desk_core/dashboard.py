@@ -412,7 +412,8 @@ async def api_mock_displace(req: MockDisplaceReq) -> dict[str, Any]:
         return {"ok": False, "error": "Failed to decode base mock frame"}
 
     h, w = bgr.shape[:2]
-    if _last_detection and _last_detection.get("found"):
+    # A recovered detection has no box; the watch recovery re-armed holds the current one.
+    if _last_detection and _last_detection.get("found") and _last_detection.get("box_2d"):
         ymin, xmin, ymax, xmax = _last_detection["box_2d"]
         box_px = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h), int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
         label = _last_detection.get("query", "target")
