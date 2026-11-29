@@ -1,4 +1,5 @@
-"""Offline checks for the motion scripts: gravity fit, infinity tracing/plotting and the move_flange MCP client."""
+"""Offline checks for the motion scripts: gravity fit, infinity tracing/plotting, the move_flange MCP client
+and the wrist stereo sweep."""
 import asyncio
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import numpy as np
 import pytest
 
 from conftest import FRONT_POSE_TICKS, REPO, motors_at
+from desk_core.wrist_stereo import DEFAULT_WRIST_INTRINSICS
 
 SCRIPTS = REPO / "scripts"
 
@@ -233,3 +235,81 @@ def test_move_flange_refuses_while_another_runs():
 
     result = asyncio.run(overlapping())
     assert not result["ok"] and result["problems"] == ["another move_flange is still running"]
+
+
+# --- wrist_stereo_sweep -----------------------------------------------------------------------------------------
+
+def wire_sweep(monkeypatch, tmp_path, bridge, *, stream, correction):
+    """Point the sweep script at a mock bridge and fake motion results; count the calls at each step."""
+    mod = load_script("wrist_stereo_sweep")
+    calls = dict(stream=0, correct=0, evaluate=0, capture=0, abort=0)
+    slide = SimpleNamespace(plan={"path": np.zeros((2, 7)), "duration_s": 0.2}, distance_m=0.03)
+
+    async def connect(calib, host, port):
+        return bridge, "wrist-0", "bus"
+
+    async def settled_capture(bridge_, camera_key, timeout_s=10.0):
+        calls["capture"] += 1
+        return b"jpeg", FRONT_POSE_TICKS[:7]
+
+    async def stream_joint_path(*args, **kwargs):
+        calls["stream"] += 1
+        return stream
+
+    async def correct_final_pose(*args, **kwargs):
+        calls["correct"] += 1
+        return correction
+
+    async def abort():
+        calls["abort"] += 1
+        return {"aborted": True, "mode": "hold"}
+
+    def evaluate(directory, roi, args):
+        calls["evaluate"] += 1
+        summary = {"ok": False, "match_count": 2, "problems": ["2 matches < 8"]}
+        return summary, SimpleNamespace(depth_a_m=np.zeros(2), points_base_m=np.zeros((2, 3)))
+
+    monkeypatch.setattr(mod, "connect", connect)
+    monkeypatch.setattr(mod, "settled_capture", settled_capture)
+    monkeypatch.setattr(mod, "choose_slide", lambda *a, **k: ([slide], np.array([0.0, -0.2, 0.0])))
+    monkeypatch.setattr(mod, "stream_joint_path", stream_joint_path)
+    monkeypatch.setattr(mod, "correct_final_pose", correct_final_pose)
+    monkeypatch.setattr(mod, "flange_error",
+                        lambda *a, **k: {"flange_moved_cm": [3.0, 0.0, 0.0], "off_target_mm": 0.5,
+                                         "rotation_off_target_deg": 0.1})
+    monkeypatch.setattr(mod, "evaluate", evaluate)
+    monkeypatch.setattr(bridge, "abort", abort)
+    args = SimpleNamespace(rig=REPO / "calib" / "rig_calib.json", intrinsics=DEFAULT_WRIST_INTRINSICS,
+                           host="127.0.0.1", port=8888, out=tmp_path / "sweep", look=False, execute=True,
+                           target=(640.0, 360.0), roi=None, half_px=80, attempts=2, max_slide_cm=5.0,
+                           min_matches=8, max_joint_deg=20.0, obstacle=None)
+    return mod, args, calls
+
+
+def test_sweep_stops_and_estops_when_pose_correction_stalls(monkeypatch, tmp_path, mock_bridge):
+    # The slide streams within the lag limit but never settles; correction stalls and releases the offset.
+    stream = {"ok": False, "settled": False, "cycles": 12, "worst_lag_ticks": 20,
+              "final_ticks": FRONT_POSE_TICKS[:7]}
+    correction = {"iterations": 1, "off_target_mm": [12.0, 11.8], "offset_ticks": [0] * 7, "released": True}
+    mod, args, calls = wire_sweep(monkeypatch, tmp_path, mock_bridge, stream=stream, correction=correction)
+    assert asyncio.run(mod.run(args)) == 2
+    assert calls["abort"] == 1, "a stalled correction must engage the E-stop hold"
+    assert calls["stream"] == 1, "no second slide after a stall"
+    assert calls["capture"] == 1 and calls["evaluate"] == 0, "stop before the second capture"
+
+
+def test_sweep_still_retries_a_quality_failure_without_a_stall(monkeypatch, tmp_path, mock_bridge):
+    stream = {"ok": True, "settled": True, "cycles": 12, "worst_lag_ticks": 20,
+              "final_ticks": FRONT_POSE_TICKS[:7]}
+    correction = {"iterations": 1, "off_target_mm": [12.0, 1.0], "offset_ticks": [5] * 7, "released": False}
+    mod, args, calls = wire_sweep(monkeypatch, tmp_path, mock_bridge, stream=stream, correction=correction)
+    assert asyncio.run(mod.run(args)) == 1, "both attempts fail the quality check"
+    assert calls["stream"] == 2 and calls["evaluate"] == 2 and calls["abort"] == 0
+
+
+def test_sweep_tracking_lag_abort_skips_correction(monkeypatch, tmp_path, mock_bridge):
+    stream = {"ok": False, "aborted": "lag {2: 200} at t=0.10s", "hold": {"aborted": True}, "cycles": 3}
+    correction = {"iterations": 0, "off_target_mm": [0.0], "offset_ticks": [0] * 7, "released": False}
+    mod, args, calls = wire_sweep(monkeypatch, tmp_path, mock_bridge, stream=stream, correction=correction)
+    assert asyncio.run(mod.run(args)) == 2
+    assert calls["correct"] == 0 and calls["abort"] == 0 and calls["stream"] == 1

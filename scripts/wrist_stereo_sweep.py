@@ -380,7 +380,11 @@ async def run(args) -> int:
         if run_result.get("aborted"):
             print("move aborted (tracking lag): stopping, no automatic retry", json.dumps(run_result))
             return 2
-        await correct_final_pose(bridge, calib, slide.plan["path"], limits)
+        correction = await correct_final_pose(bridge, calib, slide.plan["path"], limits)
+        if correction.get("released"):
+            correction["hold"] = await bridge.abort()
+            print("pose correction stalled: E-stop engaged, stopping, no automatic retry", json.dumps(correction))
+            return 2
         moved = flange_error(calib, slide.plan["path"], calib.ticks_to_rad((await bridge.get_state()).motors))
         print(f"moved {moved['flange_moved_cm']} cm, {moved['off_target_mm']} mm / {moved['rotation_off_target_deg']} deg off")
         jpeg, ticks = await settled_capture(bridge, camera_key)
