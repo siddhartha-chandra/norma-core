@@ -383,12 +383,14 @@ async def correct_final_pose(bridge: StationBridge, calib: CalibrationStore, pat
                 break
         err = flange_error(calib, path, calib.ticks_to_rad(state.motors))
         history.append(err["off_target_mm"])
-        if err["off_target_mm"] <= limits.correct_tol_mm or iteration == limits.correct_iterations:
+        if err["off_target_mm"] <= limits.correct_tol_mm:
             break
         if len(history) > 1 and history[-2] - history[-1] < 0.3:
             command = {m.id: start[m.id] for m in arm}
             await bridge.send_joint_targets(command, max_step=limits.max_step_ticks)
             released = True
+            break
+        if iteration == limits.correct_iterations:
             break
         present = state.positions()
         for m in arm:

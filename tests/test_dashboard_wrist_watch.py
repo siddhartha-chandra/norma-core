@@ -105,6 +105,10 @@ def test_fresh_detection_arms_after_old_wrist_watch_invalidated():
     assert "wrist" not in srv._robo_jev.watches
     # The detection at pose B is fresh (no motion since); the old watch's staleness must not block it.
     assert client.post("/api/robo_jev/arm").status_code == 200
+    # Nor may it carry over to the new watch: with no further motion Check Reflex keeps it armed.
+    assert client.post("/api/robo_jev/check").json()["reason"] != "wrist_moved_relocalize"
+    assert "wrist" in srv._robo_jev.watches
+    assert dashboard._detection_stale is False
 
 
 def test_stale_source_detection_still_refused_until_relocalized():
@@ -145,3 +149,53 @@ def test_guarded_recover_checks_remaining_top_watch_after_wrist_invalidated(monk
     assert res["action"] != "proceed", res
     assert res["report"]["camera"] == "top"
     assert res["report"]["target_shifted"] is True
+
+
+def test_top_fallback_recovery_rebinds_detection_to_top(monkeypatch):
+    client = TestClient(dashboard.app)
+    _arm_wrist_watch(client)
+
+    async def fake_guard(**kwargs):
+        return {"ok": True, "action": "recalibrated", "camera": "top", "depth_m": 0.6,
+                "pixel": [200.0, 150.0], "world": {"x": 0.2, "y": 0.0, "z": 0.0}}
+
+    monkeypatch.setattr(srv, "robo_jev_guard", fake_guard)
+    assert client.post("/api/robo_jev/recover").json()["action"] == "recalibrated"
+    det = dashboard._last_detection
+    assert (det["camera"], det["pixel"], det["depth_m"]) == ("top", [200.0, 150.0], 0.6)
+    assert dashboard._armed_camera == "top"
+    assert dashboard._detection_positions is None and dashboard._armed_positions is None
+
+
+def test_recovered_top_detection_without_box_renders_frame(monkeypatch):
+    client = TestClient(dashboard.app)
+
+    async def fake_guard(**kwargs):
+        return {"ok": True, "action": "recalibrated", "camera": "top", "depth_m": 0.6,
+                "pixel": [200.0, 150.0], "world": {"x": 0.2, "y": 0.0, "z": 0.0}}
+
+    monkeypatch.setattr(srv, "robo_jev_guard", fake_guard)
+    assert client.post("/api/robo_jev/recover").json()["action"] == "recalibrated"
+    assert "box_2d" not in dashboard._last_detection
+    frame = client.get("/api/frame/top.jpg")
+    assert frame.status_code == 200 and frame.headers["content-type"] == "image/jpeg"
+    displaced = client.post("/api/mock/displace", json={"mode": "in_bounds"})
+    assert displaced.status_code == 200 and displaced.json()["ok"] is True
+
+
+def test_wrist_recovery_after_motion_binds_watch_to_current_pose(monkeypatch):
+    client = TestClient(dashboard.app)
+    _arm_wrist_watch(client)
+    dashboard._armed_positions = {mid: pos + 100 for mid, pos in dashboard._armed_positions.items()}
+    assert client.post("/api/localize", json={"query": "mug", "camera": "wrist", "use_gemini": False}).status_code == 200
+
+    async def fake_guard(**kwargs):
+        return {"ok": True, "action": "recalibrated", "camera": "wrist", "depth_m": 0.3,
+                "pixel": [300.0, 220.0], "world": {"x": 0.2, "y": 0.0, "z": 0.0}}
+
+    monkeypatch.setattr(srv, "robo_jev_guard", fake_guard)
+    assert client.post("/api/robo_jev/recover").json()["action"] == "recalibrated"
+    assert dashboard._armed_positions == dashboard._detection_positions is not None
+    assert client.post("/api/robo_jev/check").json()["reason"] != "wrist_moved_relocalize"
+    assert dashboard._detection_stale is False
+    assert client.post("/api/robo_jev/arm").status_code == 200

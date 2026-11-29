@@ -286,3 +286,28 @@ def test_scan_retries_on_the_next_tick_after_a_failure(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(desk_scan.run_desk_scan(2.0, clock=lambda: now, sleep=sleep))
     assert scan.await_count == 2
+
+
+def test_opencv_scene_ignores_an_empty_desk_mat():
+    frame = np.full((240, 320, 3), (128, 128, 128), dtype=np.uint8)
+    frame[60:170, 80:230] = (0, 180, 0)  # empty green mat covering ~21% of the frame
+    assert vision_3d._localize_scene_opencv(frame) == []
+
+
+def test_shared_env_cannot_disable_motion_freshness(monkeypatch):
+    monkeypatch.setenv("DESK_FOLLOW_MOTOR_RX", "0")
+    seen = {}
+
+    class _Bridge:
+        async def connect(self, warmup=True):
+            pass
+
+    def fake_create_bridge(*, follow_motor_rx):
+        seen["follow"] = follow_motor_rx
+        return _Bridge()
+
+    monkeypatch.setattr(mcp_server, "create_bridge", fake_create_bridge)
+    monkeypatch.setattr(mcp_server, "_bridge", None)
+    monkeypatch.setattr(mcp_server, "_connect_cooldown_until", 0.0)
+    asyncio.run(mcp_server._get_bridge())
+    assert seen["follow"] is True

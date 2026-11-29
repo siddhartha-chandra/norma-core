@@ -177,12 +177,15 @@ async def api_frame(camera: str, show_overlay: bool = False) -> Response:
         if bgr is not None:
             h, w = bgr.shape[:2]
             if view_det and view_det.get("found"):
-                ymin, xmin, ymax, xmax = view_det["box_2d"]
-                p1 = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h))
-                p2 = (int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
                 px = int(round(view_det["pixel"][0]))
                 py = int(round(view_det["pixel"][1]))
-                cv2.rectangle(bgr, p1, p2, (0, 230, 118), 2)
+                p1 = (px, py)
+                # A detection re-pointed by guarded recovery has a pixel but no box.
+                if view_det.get("box_2d"):
+                    ymin, xmin, ymax, xmax = view_det["box_2d"]
+                    p1 = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h))
+                    p2 = (int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
+                    cv2.rectangle(bgr, p1, p2, (0, 230, 118), 2)
                 cv2.circle(bgr, (px, py), 6, (0, 230, 118), -1)
                 world_src = _last_detection if _last_detection.get("camera") == "both" else view_det
                 lbl = f"{view_det['label']} [{view_det.get('backend', '?')}] ({world_src['world']['x']:.2f}, {world_src['world']['y']:.2f}m)"
@@ -252,7 +255,7 @@ async def api_arm_watch() -> dict[str, Any]:
         q = "center-roi"
         d = 0.62
         cam = "top"
-    global _armed_camera, _armed_positions, _armed_detection, _detection_stale
+    global _armed_camera, _armed_positions, _armed_detection, _detection_stale, _wrist_watch_stale
     ref = _detection_positions if cam == "wrist" else None
     if ref is not None and (_detection_stale or _arm_moved_since(ref, await _arm_joint_positions(await srv._get_bridge()))):
         msg = "The arm moved since the wrist detection; run Localize again before arming."
@@ -262,6 +265,7 @@ async def api_arm_watch() -> dict[str, Any]:
     _armed_camera = cam
     _armed_positions = ref
     _armed_detection = _last_detection
+    _wrist_watch_stale = False
     _log_event("ROBO-JEV", f"Armed watch on {q} @ {res['ref_pixel']}")
     return res
 
@@ -298,22 +302,33 @@ async def api_check_reflex() -> dict[str, Any]:
 
 @app.post("/api/robo_jev/recover")
 async def api_guarded_recover() -> dict[str, Any]:
-    global _last_detection
+    global _last_detection, _detection_positions, _armed_camera, _armed_positions, _armed_detection
+    global _wrist_watch_stale, _detection_stale
     q = (_last_detection or {}).get("query") or (srv._robo_jev.watch.query if srv._robo_jev.watch else "keys")
+    positions = await _arm_joint_positions(await srv._get_bridge()) if _armed_camera == "wrist" else None
     res = await srv.robo_jev_guard(
         query=q,
         camera=_armed_camera,
         use_gemini=bool(os.environ.get("GEMINI_API_KEY")),
     )
     if res.get("ok") and res.get("action") == "recalibrated" and res.get("world"):
+        cam = res.get("camera") or _armed_camera
         _last_detection = {
-            **(_last_detection or {}),
+            **{k: v for k, v in (_last_detection or {}).items() if k not in ("box_2d", "views")},
             "found": True,
             "query": q,
             "label": q,
             "pixel": res["pixel"],
             "world": res["world"],
+            "camera": cam,
+            **({"depth_m": res["depth_m"]} if res.get("depth_m") is not None else {}),
         }
+        # Recovery re-armed the watch on `cam` (possibly the top fallback); keep the dashboard in step.
+        # A wrist recalibration used the frame at the current pose, so it is tied to that pose.
+        _detection_positions = _armed_positions = positions if cam == "wrist" else None
+        _wrist_watch_stale = _detection_stale = False
+        _armed_camera = cam
+        _armed_detection = _last_detection
     _log_event("RECOVER", f"action={res.get('action')} reason={res.get('reason', 'ok')}", ok=res.get("ok", False))
     return res
 
@@ -397,7 +412,8 @@ async def api_mock_displace(req: MockDisplaceReq) -> dict[str, Any]:
         return {"ok": False, "error": "Failed to decode base mock frame"}
 
     h, w = bgr.shape[:2]
-    if _last_detection and _last_detection.get("found"):
+    # A recovered detection has no box; the watch recovery re-armed holds the current one.
+    if _last_detection and _last_detection.get("found") and _last_detection.get("box_2d"):
         ymin, xmin, ymax, xmax = _last_detection["box_2d"]
         box_px = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h), int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
         label = _last_detection.get("query", "target")

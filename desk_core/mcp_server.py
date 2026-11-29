@@ -142,6 +142,10 @@ def _motion_tool(fn):
     return wrapper
 
 
+# Raw st3215/rx gates motion freshness checks; only the standalone desk scan (which never moves) turns it off.
+_follow_motor_rx = True
+
+
 async def _get_bridge(*, warmup: bool = True) -> StationBridge:
     """Lazy bridge singleton that retries failed cold connects.
 
@@ -156,7 +160,7 @@ async def _get_bridge(*, warmup: bool = True) -> StationBridge:
         if time.monotonic() < _connect_cooldown_until:
             raise RuntimeError("desk-core: Station still unreachable, retry in a few seconds.")
         ## added by Abhi
-        bridge = create_bridge(follow_motor_rx=os.environ.get("DESK_FOLLOW_MOTOR_RX", "1").strip() != "0")
+        bridge = create_bridge(follow_motor_rx=_follow_motor_rx)
         tasks_before = asyncio.all_tasks()
         try:
             await bridge.connect(warmup=warmup)
