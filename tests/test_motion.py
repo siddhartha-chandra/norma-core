@@ -297,11 +297,19 @@ def test_correction_releases_offset_when_stalled(calib, no_ff, no_sleep):
 def test_correction_offset_is_bounded(calib, no_ff, no_sleep):
     bridge = SaggingBridge(sag={2: -400})
     path = line_path(rad(calib, FRONT_POSE_TICKS), np.zeros(7), n=3)
-    asyncio.run(bridge.send_joint_targets(calib.rad_to_ticks(list(path[-1]), motors_at(FRONT_POSE_TICKS))))
+    goal = calib.rad_to_ticks(list(path[-1]), motors_at(FRONT_POSE_TICKS))
+    asyncio.run(bridge.send_joint_targets(goal))
+    sent = []
+    send = bridge.send_joint_targets
+
+    async def record(targets, max_step=150):
+        sent.append(dict(targets))
+        return await send(targets, max_step=max_step)
+
+    bridge.send_joint_targets = record
     limits = replace(FAST, correct_iterations=1)
-    result = asyncio.run(correct_final_pose(bridge, calib, path, limits))
-    assert not result["released"]
-    assert abs(result["offset_ticks"][1]) == limits.correct_max_offset_ticks
+    asyncio.run(correct_final_pose(bridge, calib, path, limits))
+    assert abs(sent[0][2] - goal[2]) == limits.correct_max_offset_ticks
 
 
 def test_correction_skips_when_already_on_target(calib, mock_bridge, no_ff, no_sleep):
@@ -310,3 +318,18 @@ def test_correction_skips_when_already_on_target(calib, mock_bridge, no_ff, no_s
     assert result["iterations"] == 0
     assert result["offset_ticks"] == [0] * 7
     assert math.isclose(result["off_target_mm"][0], 0.0, abs_tol=0.5)
+
+
+def test_correction_releases_offset_when_stalled_on_last_iteration(calib, no_ff, no_sleep):
+    bridge = SaggingBridge(sag={2: -400})
+    path = line_path(rad(calib, FRONT_POSE_TICKS), np.zeros(7), n=3)
+    goal = calib.rad_to_ticks(list(path[-1]), motors_at(FRONT_POSE_TICKS))
+    for _ in range(3):
+        asyncio.run(bridge.send_joint_targets(goal))
+    stalled_at = asyncio.run(correct_final_pose(bridge, calib, path, FAST))["iterations"]
+    bridge = SaggingBridge(sag={2: -400})
+    for _ in range(3):
+        asyncio.run(bridge.send_joint_targets(goal))
+    result = asyncio.run(correct_final_pose(bridge, calib, path, replace(FAST, correct_iterations=stalled_at)))
+    assert result["released"]
+    assert result["offset_ticks"] == [0] * 7
