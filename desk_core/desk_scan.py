@@ -5,10 +5,10 @@ import argparse
 import asyncio
 import logging
 import math
-import os
 import time
 from collections.abc import Awaitable, Callable
 
+from . import mcp_server
 from .mcp_server import localize_3d
 
 DEFAULT_INTERVAL_S = 120.0
@@ -59,7 +59,7 @@ def main() -> None:
         parser.error("--interval must be finite and positive")
     # Fixed overhead scans never read arm angles; skip the raw motor firehose
     # in this process (the MCP server keeps it for motion safety).
-    os.environ.setdefault("DESK_FOLLOW_MOTOR_RX", "0")
+    mcp_server._follow_motor_rx = False
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         asyncio.run(run_desk_scan(args.interval, provider=args.provider))
