@@ -175,6 +175,26 @@ def build_orange_horn_mask(hsv: np.ndarray) -> np.ndarray:
     return cv2.dilate(mask, kernel, iterations=1)
 
 
+def _refine_large_surfaces(lab: np.ndarray, fg_mask: np.ndarray, img_area: float) -> np.ndarray:
+    """Treat large foreground regions (e.g. desk mats) as background surfaces, not items.
+
+    A mat contrasts with the desk median, so it lands in the foreground mask and merges
+    any items resting on it into one region. Re-threshold each large region against its
+    own median color so only pixels that stand out against the surface itself remain.
+    """
+    contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for cnt in contours:
+        if cv2.contourArea(cnt) < 0.10 * img_area:
+            continue
+        region = np.zeros(fg_mask.shape, dtype=np.uint8)
+        cv2.drawContours(region, [cnt], -1, 255, thickness=cv2.FILLED)
+        inside = region > 0
+        surface_lab = np.median(lab[inside], axis=0)
+        dist = np.linalg.norm(lab[inside] - surface_lab, axis=1)
+        fg_mask[inside] = (dist > 22.0).astype(np.uint8) * 255
+    return fg_mask
+
+
 def _opencv_candidates(bgr: np.ndarray, query: str | None) -> tuple[list[tuple[float, np.ndarray]], int]:
     h, w = bgr.shape[:2]
     img_area = float(h * w)
@@ -214,6 +234,7 @@ def _opencv_candidates(bgr: np.ndarray, query: str | None) -> tuple[list[tuple[f
         if query is not None or np.count_nonzero(saturated) <= img_area / 2:
             sat_mask = saturated.astype(np.uint8) * 255
             fg_mask = cv2.bitwise_or(fg_mask, sat_mask)
+        fg_mask = _refine_large_surfaces(lab, fg_mask, img_area)
         fg_mask = cv2.bitwise_and(fg_mask, cv2.bitwise_not(orange_mask))
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
