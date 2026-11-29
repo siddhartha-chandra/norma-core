@@ -181,10 +181,7 @@ def _refine_large_surfaces(lab: np.ndarray, fg_mask: np.ndarray, img_area: float
     A mat contrasts with the desk median, so it lands in the foreground mask and merges
     any items resting on it into one region. Re-threshold each large region against its
     own median color so only pixels that stand out against the surface itself remain.
-    A large solid object has nothing standing out against its own color, so a region whose
-    re-threshold leaves fewer pixels than the smallest candidate stays whole.
     """
-    min_item_px = max(64.0, 0.0012 * img_area)
     contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for cnt in contours:
         if cv2.contourArea(cnt) < 0.10 * img_area:
@@ -193,10 +190,8 @@ def _refine_large_surfaces(lab: np.ndarray, fg_mask: np.ndarray, img_area: float
         cv2.drawContours(region, [cnt], -1, 255, thickness=cv2.FILLED)
         inside = region > 0
         surface_lab = np.median(lab[inside], axis=0)
-        items = np.linalg.norm(lab[inside] - surface_lab, axis=1) > 22.0
-        if np.count_nonzero(items) < min_item_px:
-            continue
-        fg_mask[inside] = items.astype(np.uint8) * 255
+        dist = np.linalg.norm(lab[inside] - surface_lab, axis=1)
+        fg_mask[inside] = (dist > 22.0).astype(np.uint8) * 255
     return fg_mask
 
 
