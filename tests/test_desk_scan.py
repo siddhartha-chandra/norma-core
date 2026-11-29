@@ -18,6 +18,26 @@ def test_opencv_scene_detection_on_a_saturated_mat():
     assert sorted(tuple(det["point"]) for det in detections) == [(206, 217), (706, 717)]
 
 
+def test_opencv_scene_detects_items_on_a_partial_desk_mat():
+    frame = np.full((240, 320, 3), (128, 128, 128), dtype=np.uint8)
+    frame[60:170, 80:230] = (0, 180, 0)  # green mat covering ~21% of the frame
+    frame[80:104, 100:124] = (220, 50, 20)  # blue item wholly inside the mat
+    frame[130:154, 180:204] = (20, 30, 220)  # red item wholly inside the mat
+    detections = vision_3d._localize_scene_opencv(frame)
+    points = sorted(tuple(det["point"]) for det in detections)
+    assert len(points) == 2
+    for (y, x), (ey, ex) in zip(points, [(381, 348), (590, 598)]):
+        assert abs(y - ey) <= 15 and abs(x - ex) <= 15
+
+
+def test_opencv_scene_detection_on_a_plain_desk():
+    frame = np.full((240, 320, 3), (128, 128, 128), dtype=np.uint8)
+    frame[30:70, 40:100] = (220, 50, 20)
+    frame[150:190, 200:260] = (20, 30, 220)
+    detections = vision_3d._localize_scene_opencv(frame)
+    assert sorted(tuple(det["point"]) for det in detections) == [(206, 217), (706, 717)]
+
+
 def test_opencv_scene_finds_low_lab_contrast_items_on_a_neutral_mat():
     frame = np.full((240, 320, 3), (45, 45, 45), dtype=np.uint8)
     frame[30:70, 40:100] = (35, 37, 60)
