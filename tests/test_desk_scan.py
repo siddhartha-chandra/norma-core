@@ -110,6 +110,28 @@ def test_live_scan_waits_for_a_new_frame_on_startup(monkeypatch, queue_advances)
         localize.assert_not_awaited()
 
 
+def test_live_scan_rejects_stalled_tail_newer_than_last_scan(monkeypatch):
+    """The queue tail differs from the previous scan but never advances: stale, not fresh."""
+    bridge = LiveStationBridge("localhost", 8888, cam_top="overhead-id", follow_motor_rx=True)
+    bridge.client = type("Client", (), {"read_from_tail": None})()
+    bridge._frames["overhead-id"] = b"archived"
+    bridge._key_to_qid["overhead-id"] = "usbvideo/overhead"
+    bridge._frame_order.append("overhead-id")
+    monkeypatch.setattr(mcp_server, "_bridge", bridge)
+    monkeypatch.setattr(mcp_server, "_logger", None)
+    stalled = [("overhead-id", b"archived", 1, memoryview(b"2"))]
+    tail = AsyncMock(return_value=stalled)
+    monkeypatch.setattr(bridge, "_fetch_tail_frames", tail)
+    localize = AsyncMock(return_value=[])
+    monkeypatch.setattr(mcp_server, "localize_frame_3d", localize)
+
+    result = asyncio.run(mcp_server.localize_3d(
+        provider="opencv", after_frame_ref="normfs://usbvideo/overhead#31",
+    ))
+    assert result == {"detections": [], "frame_ref": "normfs://usbvideo/overhead#32", "stale_frame": True}
+    localize.assert_not_awaited()
+
+
 def test_default_ten_minute_scan_in_mock_simulation(tmp_path, monkeypatch, mock_bridge):
     monkeypatch.setenv("DESK_MOCK_SYNTHETIC", "1")
     monkeypatch.setattr(mcp_server, "_bridge", mock_bridge)
@@ -193,6 +215,37 @@ def test_scene_scan_records_named_detections_and_skips_repeated_frame(tmp_path, 
     rows = store.read_sqlite()
     assert sorted(row.label for row in rows) == ["blue keys", "brown mug"]
     assert {row.frame_ref for row in rows} == {first["frame_ref"]}
+
+
+def test_history_read_skips_robot_warmup(tmp_path, monkeypatch):
+    """last_seen/where_was need the Station client, not a warmed-up arm."""
+    seen = {}
+
+    class FakeBridge:
+        client = None
+
+        async def connect(self, *, warmup=True):
+            seen["warmup"] = warmup
+
+    monkeypatch.setattr(mcp_server, "_bridge", None)
+    monkeypatch.setattr(mcp_server, "_connect_cooldown_until", 0.0)
+    monkeypatch.setattr(mcp_server, "_sightings",
+                        SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=True))
+    monkeypatch.setattr(mcp_server, "create_bridge", lambda **kw: FakeBridge())
+
+    result = asyncio.run(mcp_server._find_sighting("keys"))
+    assert seen["warmup"] is False
+    assert result == {"found": False, "label": "keys"}
+
+
+def test_sightings_store_source_follows_bridge_mode(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_sightings", None)
+    monkeypatch.setenv("DESK_MOCK", "1")
+    assert mcp_server._get_sightings_store().source == "mock"
+    monkeypatch.setattr(mcp_server, "_sightings", None)
+    monkeypatch.delenv("DESK_MOCK", raising=False)
+    monkeypatch.setenv("STATION_HOST", "127.0.0.1")
+    assert mcp_server._get_sightings_store().source == "live"
 
 
 def test_scan_retries_on_the_next_tick_after_a_failure(monkeypatch):

@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS sightings (
     frame_ref TEXT NOT NULL,
     z REAL,
     camera TEXT,
-    confidence REAL
+    confidence REAL,
+    source TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sightings_label_time ON sightings (label, time DESC);
 CREATE INDEX IF NOT EXISTS idx_sightings_time ON sightings (time DESC);
@@ -172,6 +173,7 @@ class SightingsStore:
         normfs_enabled: bool | None = None,
         timeout_s: float = 5.0,
         write_timeout_s: float = 0.5,
+        source: str | None = None,
     ):
         self._normfs_client = normfs_client
         self._client_provider = client_provider
@@ -180,6 +182,7 @@ class SightingsStore:
         self._normfs_enabled = normfs_enabled
         self.timeout_s = float(timeout_s)
         self.write_timeout_s = float(write_timeout_s)
+        self.source = source
         self._sqlite_initialized: set[Path] = set()
 
     @property
@@ -216,9 +219,15 @@ class SightingsStore:
             path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(path), timeout=5.0)
         conn.row_factory = sqlite3.Row
-        if create and path not in self._sqlite_initialized:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(_SCHEMA_SQL)
+        if path not in self._sqlite_initialized:
+            if create:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.executescript(_SCHEMA_SQL)
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sightings'"
+            ).fetchone()
+            if has_table and "source" not in {row[1] for row in conn.execute("PRAGMA table_info(sightings)")}:
+                conn.execute("ALTER TABLE sightings ADD COLUMN source TEXT")
             conn.commit()
             self._sqlite_initialized.add(path)
         return conn
@@ -229,8 +238,8 @@ class SightingsStore:
         try:
             cur = conn.execute(
                 """
-                INSERT INTO sightings (label, x, y, time, frame_ref, z, camera, confidence)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO sightings (label, x, y, time, frame_ref, z, camera, confidence, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sighting.label,
@@ -241,6 +250,7 @@ class SightingsStore:
                     sighting.z,
                     sighting.camera,
                     sighting.confidence,
+                    self.source,
                 ),
             )
             conn.commit()
@@ -470,6 +480,12 @@ class SightingsStore:
             if before_time is not None:
                 clauses.append("time <= ?")
                 params.append(float(before_time))
+            if self.source is not None:
+                # Keep mock and live histories apart. Legacy rows (source IS NULL)
+                # are classified by their frame_ref: mock frames use mock:// refs.
+                op = "LIKE" if self.source == "mock" else "NOT LIKE"
+                clauses.append(f"(source = ? OR (source IS NULL AND frame_ref {op} 'mock://%'))")
+                params.append(self.source)
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             params.append(int(limit))
             rows = conn.execute(

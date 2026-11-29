@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import logging
 import math
+import os
 import time
 from collections.abc import Awaitable, Callable
 
@@ -56,6 +57,9 @@ def main() -> None:
     args = parser.parse_args()
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error("--interval must be finite and positive")
+    # Fixed overhead scans never read arm angles; skip the raw motor firehose
+    # in this process (the MCP server keeps it for motion safety).
+    os.environ.setdefault("DESK_FOLLOW_MOTOR_RX", "0")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         asyncio.run(run_desk_scan(args.interval, provider=args.provider))

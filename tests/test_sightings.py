@@ -548,3 +548,145 @@ def test_drain_past_deadline_keeps_consuming_so_reader_finishes(tmp_path):
         await asyncio.wait_for(producer, timeout=1.0)
 
     asyncio.run(scenario())
+
+
+def test_mock_and_live_sqlite_histories_stay_separate(tmp_path):
+    db = tmp_path / "sightings.db"
+    live = SightingsStore(db_path=db, normfs_enabled=False, source="live")
+    mock = SightingsStore(db_path=db, normfs_enabled=False, source="mock")
+
+    async def run():
+        await live.record("keys", 0.2, 0.1, time_s=100.0, frame_ref="normfs://usbvideo/top#1")
+        await mock.record("keys", 0.9, 0.9, time_s=200.0, frame_ref="mock://top#1")
+        # The newer simulated sighting must not leak into live results.
+        assert [r.time for r in await live.list_sightings(label="keys")] == [100.0]
+        assert [r.time for r in await mock.list_sightings(label="keys")] == [200.0]
+
+    asyncio.run(run())
+
+
+def test_legacy_shared_rows_classified_by_frame_ref(tmp_path):
+    db = tmp_path / "legacy.db"
+    legacy = SightingsStore(db_path=db, normfs_enabled=False)  # writes NULL source
+
+    async def run():
+        await legacy.record("keys", 0.9, 0.9, time_s=200.0, frame_ref="mock://top#9")
+        await legacy.record("keys", 0.2, 0.1, time_s=100.0, frame_ref="normfs://usbvideo/top#1")
+        live = SightingsStore(db_path=db, normfs_enabled=False, source="live")
+        mock = SightingsStore(db_path=db, normfs_enabled=False, source="mock")
+        assert [r.time for r in await live.list_sightings(label="keys")] == [100.0]
+        assert [r.time for r in await mock.list_sightings(label="keys")] == [200.0]
+
+    asyncio.run(run())
+
+
+def test_source_column_migrates_pre_source_database(tmp_path):
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(str(db))
+    conn.executescript(
+        """
+        CREATE TABLE sightings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            label TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+            time REAL NOT NULL, frame_ref TEXT NOT NULL,
+            z REAL, camera TEXT, confidence REAL
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO sightings (label, x, y, time, frame_ref) VALUES ('keys', 0.9, 0.9, 200.0, 'mock://top#9')"
+    )
+    conn.commit()
+    conn.close()
+
+    live = SightingsStore(db_path=db, normfs_enabled=False, source="live")
+    assert asyncio.run(live.list_sightings(label="keys")) == []
+    mock = SightingsStore(db_path=db, normfs_enabled=False, source="mock")
+    assert [r.time for r in asyncio.run(mock.list_sightings(label="keys"))] == [200.0]
+
+
+async def _real_station_client(monkeypatch):
+    """A live station_py Client whose connection task is parked; reads are driven by hand."""
+    async def wait_for_connection(self):
+        await asyncio.Future()
+
+    monkeypatch.setattr(Client, "manage_connection", wait_for_connection)
+    client = Client("localhost:8888", logging.getLogger(__name__))
+    client.connected = client.setup_done = True
+    return client
+
+
+def _respond(responses, read_id, result, **fields):
+    response = normfs_pb2.ServerResponse(
+        read=normfs_pb2.ReadResponse(read_id=read_id, result=result, **fields)
+    )
+    responses.put_nowait(normfs_pb2.ServerResponseReader(response.encode()))
+
+
+def test_normfs_pagination_against_real_station_client(tmp_path, monkeypatch):
+    """Page-back through >1 page using the real client and wire protobufs, not a fake."""
+    store = SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=True)
+    keys_new = Sighting("keys", 0.4, 0.1, 50.0, "new-keys")
+    keys_old = Sighting("keys", 0.2, 0.1, 10.0, "old-keys")
+    mug = Sighting("mug", 0.3, 0.2, 30.0, "mug")
+    result_type = normfs_pb2.ReadResponse_Result
+
+    async def run():
+        client = await _real_station_client(monkeypatch)
+        store._normfs_client = client
+        # Filtered read: page_size 1000 from the tail, then page back to the head.
+        reading = asyncio.create_task(store.read_normfs(limit=10, label="keys"))
+        await asyncio.wait_for(client.c2s.get(), timeout=1.0)
+        read_id, responses = next(iter(client.pending_reads.items()))
+        _respond(responses, read_id, result_type.RR_START)
+        for i in range(201, 1201):
+            entry = keys_new if i == 1200 else mug
+            _respond(responses, read_id, result_type.RR_ENTRY,
+                     id=normfs_pb2.Id(raw=i.to_bytes(4, "little")), data=entry.to_bytes())
+        _respond(responses, read_id, result_type.RR_END)
+        await asyncio.sleep(0)  # let the first page drain and the page-back read start
+        await asyncio.wait_for(client.c2s.get(), timeout=1.0)
+        read_id, responses = next(iter(client.pending_reads.items()))
+        _respond(responses, read_id, result_type.RR_START)
+        for i in range(1, 202):
+            entry = keys_old if i == 150 else mug
+            _respond(responses, read_id, result_type.RR_ENTRY,
+                     id=normfs_pb2.Id(raw=i.to_bytes(4, "little")), data=entry.to_bytes())
+        _respond(responses, read_id, result_type.RR_END)
+        rows = await asyncio.wait_for(reading, timeout=5.0)
+        assert [r.frame_ref for r in rows] == ["new-keys", "old-keys"]
+        assert not client.pending_reads
+
+    asyncio.run(run())
+
+
+def test_second_read_completes_after_deadline_abandon(tmp_path, monkeypatch):
+    """A read abandoned at the deadline cancels its producer; the next read still works."""
+    store = SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=True, timeout_s=0.3)
+    sighting = Sighting("keys", 0.2, 0.1, 20.0, "keys")
+    result_type = normfs_pb2.ReadResponse_Result
+
+    async def run():
+        client = await _real_station_client(monkeypatch)
+        store._normfs_client = client
+        # First read: the stream starts but never finishes -> deadline abandon.
+        first = asyncio.create_task(store.read_normfs(limit=1))
+        await asyncio.wait_for(client.c2s.get(), timeout=1.0)
+        read_id, responses = next(iter(client.pending_reads.items()))
+        _respond(responses, read_id, result_type.RR_START)
+        assert await asyncio.wait_for(first, timeout=5.0) == []
+        assert not client.pending_reads
+
+        # Second read on the same client completes normally.
+        second = asyncio.create_task(store.read_normfs(limit=1))
+        await asyncio.wait_for(client.c2s.get(), timeout=1.0)
+        read_id, responses = next(iter(client.pending_reads.items()))
+        _respond(responses, read_id, result_type.RR_START)
+        _respond(responses, read_id, result_type.RR_ENTRY,
+                 id=normfs_pb2.Id(raw=b"\x01"), data=sighting.to_bytes())
+        _respond(responses, read_id, result_type.RR_END)
+        rows = await asyncio.wait_for(second, timeout=5.0)
+        assert [r.frame_ref for r in rows] == ["keys"]
+        assert not client.pending_reads
+
+    asyncio.run(run())

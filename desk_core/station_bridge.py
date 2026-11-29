@@ -178,7 +178,7 @@ class PreflightWriteUncertain(RuntimeError):
 
 @runtime_checkable
 class StationBridge(Protocol):
-    async def connect(self) -> None: ...
+    async def connect(self, *, warmup: bool = True) -> None: ...
     async def get_state(self) -> RobotState: ...
     async def get_frame(self, camera: str = "top", denoise: bool = False) -> bytes: ...
     async def get_reflex_frame(self, camera: str) -> bytes: ...
@@ -358,7 +358,7 @@ class MockStationBridge:
             "objects": {k: dict(v) for k, v in self._scene_objects.items()},
         }
 
-    async def connect(self) -> None:
+    async def connect(self, *, warmup: bool = True) -> None:
         log.info("MockStationBridge connected (%d-DOF offline desk mode)", self.num_joints)
 
     async def get_state(self) -> RobotState:
@@ -687,7 +687,7 @@ class LiveStationBridge:
         if cam_wrist is not None:
             self._cam_map["wrist"] = cam_wrist.strip()
 
-    async def connect(self) -> None:
+    async def connect(self, *, warmup: bool = True) -> None:
         from station_py import new_station_client, send_commands  # type: ignore
         from target.gen_python.protobuf.drivers.st3215 import st3215 as st3215_pb2  # type: ignore
         from target.gen_python.protobuf.drivers.usbvideo import usbvideo as usbvideo_pb2  # type: ignore
@@ -709,7 +709,8 @@ class LiveStationBridge:
 
         self._make_followers()
         self._start_workers()
-        await self._warmup()
+        if warmup:
+            await self._warmup()
         if self._supervisor is None or self._supervisor.done():
             self._supervisor = asyncio.create_task(self._supervise())
 

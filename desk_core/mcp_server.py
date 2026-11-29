@@ -86,7 +86,11 @@ _frame_seq = 0
 def _get_sightings_store() -> SightingsStore:
     global _sightings
     if _sightings is None:
-        _sightings = SightingsStore(client_provider=lambda: getattr(_bridge, "client", None))
+        mock = os.environ.get("DESK_MOCK") == "1" or not os.environ.get("STATION_HOST", "").strip()
+        _sightings = SightingsStore(
+            client_provider=lambda: getattr(_bridge, "client", None),
+            source="mock" if mock else "live",
+        )
     return _sightings
 
 
@@ -138,8 +142,13 @@ def _motion_tool(fn):
     return wrapper
 
 
-async def _get_bridge() -> StationBridge:
-    """Lazy bridge singleton that retries failed cold connects."""
+async def _get_bridge(*, warmup: bool = True) -> StationBridge:
+    """Lazy bridge singleton that retries failed cold connects.
+
+    warmup=False skips the motor/camera pre-load wait for callers that only
+    need the Station client (e.g. history reads); motion paths do their own
+    bounded waits, so a bridge created without warm-up stays safe for them.
+    """
     global _bridge, _connect_cooldown_until
     async with _connect_lock:
         if _bridge is not None:
@@ -147,10 +156,10 @@ async def _get_bridge() -> StationBridge:
         if time.monotonic() < _connect_cooldown_until:
             raise RuntimeError("desk-core: Station still unreachable, retry in a few seconds.")
         ## added by Abhi
-        bridge = create_bridge(follow_motor_rx=True)
+        bridge = create_bridge(follow_motor_rx=os.environ.get("DESK_FOLLOW_MOTOR_RX", "1").strip() != "0")
         tasks_before = asyncio.all_tasks()
         try:
-            await bridge.connect()
+            await bridge.connect(warmup=warmup)
         except Exception as exc:
             _connect_cooldown_until = time.monotonic() + 5.0
             for task in asyncio.all_tasks() - tasks_before:
@@ -715,18 +724,20 @@ async def localize_3d(
         raise ValueError("Scene scans require camera='top'.")
     bridge = await _get_bridge()
     if query is None and isinstance(bridge, LiveStationBridge):
+        # Every live scan must witness the queue advance: a stalled camera's
+        # archived tail differs from the previous scan but is not fresh, and
+        # recording it would stamp old objects with the current wall clock.
         jpeg = await bridge.get_frame(camera, strict_camera=True)
-        if after_frame_ref is None:
-            baseline = bridge.last_frame_ref(camera)
-            try:
-                async with asyncio.timeout(3.0):
-                    while True:
-                        await asyncio.sleep(0.1)
-                        jpeg = await bridge.get_frame(camera, strict_camera=True)
-                        if (current := bridge.last_frame_ref(camera)) and current != baseline:
-                            break
-            except TimeoutError:
-                return {"detections": [], "frame_ref": baseline, "stale_frame": True}
+        baseline = bridge.last_frame_ref(camera)
+        try:
+            async with asyncio.timeout(3.0):
+                while True:
+                    await asyncio.sleep(0.1)
+                    jpeg = await bridge.get_frame(camera, strict_camera=True)
+                    if (current := bridge.last_frame_ref(camera)) and current != baseline:
+                        break
+        except TimeoutError:
+            return {"detections": [], "frame_ref": baseline, "stale_frame": True}
     else:
         jpeg = await bridge.get_frame(camera, denoise=denoise and query is not None)
     seen_at = time.time()
@@ -793,7 +804,8 @@ async def _find_sighting(label: str, before_time: float | None = None) -> dict:
     store = _get_sightings_store()
     if store.normfs_enabled and _bridge is None:
         try:
-            await _get_bridge()
+            # History reads only need the Station client, not a warmed-up arm.
+            await _get_bridge(warmup=False)
         except RuntimeError:
             pass  # Station is unavailable; the local SQLite history is still readable.
 
