@@ -177,12 +177,15 @@ async def api_frame(camera: str, show_overlay: bool = False) -> Response:
         if bgr is not None:
             h, w = bgr.shape[:2]
             if view_det and view_det.get("found"):
-                ymin, xmin, ymax, xmax = view_det["box_2d"]
-                p1 = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h))
-                p2 = (int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
                 px = int(round(view_det["pixel"][0]))
                 py = int(round(view_det["pixel"][1]))
-                cv2.rectangle(bgr, p1, p2, (0, 230, 118), 2)
+                p1 = (px, py)
+                # A detection re-pointed by guarded recovery has a pixel but no box.
+                if view_det.get("box_2d"):
+                    ymin, xmin, ymax, xmax = view_det["box_2d"]
+                    p1 = (int(xmin / 1000.0 * w), int(ymin / 1000.0 * h))
+                    p2 = (int(xmax / 1000.0 * w), int(ymax / 1000.0 * h))
+                    cv2.rectangle(bgr, p1, p2, (0, 230, 118), 2)
                 cv2.circle(bgr, (px, py), 6, (0, 230, 118), -1)
                 world_src = _last_detection if _last_detection.get("camera") == "both" else view_det
                 lbl = f"{view_det['label']} [{view_det.get('backend', '?')}] ({world_src['world']['x']:.2f}, {world_src['world']['y']:.2f}m)"
@@ -309,7 +312,7 @@ async def api_guarded_recover() -> dict[str, Any]:
     if res.get("ok") and res.get("action") == "recalibrated" and res.get("world"):
         cam = res.get("camera") or _armed_camera
         _last_detection = {
-            **(_last_detection or {}),
+            **{k: v for k, v in (_last_detection or {}).items() if k not in ("box_2d", "views")},
             "found": True,
             "query": q,
             "label": q,
