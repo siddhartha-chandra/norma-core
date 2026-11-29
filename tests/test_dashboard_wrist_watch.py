@@ -179,6 +179,8 @@ def test_recovered_top_detection_without_box_renders_frame(monkeypatch):
     assert "box_2d" not in dashboard._last_detection
     frame = client.get("/api/frame/top.jpg")
     assert frame.status_code == 200 and frame.headers["content-type"] == "image/jpeg"
+    displaced = client.post("/api/mock/displace", json={"mode": "in_bounds"})
+    assert displaced.status_code == 200 and displaced.json()["ok"] is True
 
 
 def test_wrist_recovery_after_motion_binds_watch_to_current_pose(monkeypatch):
