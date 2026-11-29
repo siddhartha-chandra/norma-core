@@ -44,8 +44,10 @@ app = FastAPI(title="DESK-CORE Mission Control")
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _armed_camera = "top"
 _armed_positions: dict[int, int] | None = None
+_armed_detection: dict[str, Any] | None = None
 _detection_positions: dict[int, int] | None = None
 _wrist_watch_stale = False
+_detection_stale = False
 WRIST_WATCH_MOVE_TICKS = 15
 
 
@@ -212,7 +214,7 @@ async def api_estop() -> dict[str, Any]:
 
 @app.post("/api/localize")
 async def api_localize(req: LocalizeReq) -> dict[str, Any]:
-    global _last_detection, _detection_positions, _wrist_watch_stale
+    global _last_detection, _detection_positions, _wrist_watch_stale, _detection_stale
     if req.camera in ("both", "dual"):
         raise HTTPException(status_code=400, detail="camera='both' is disabled: dual-camera localization is pending the epipolar step")
     bridge = await srv._get_bridge()
@@ -232,6 +234,7 @@ async def api_localize(req: LocalizeReq) -> dict[str, Any]:
     _last_detection = det
     _detection_positions = positions
     _wrist_watch_stale = False
+    _detection_stale = False
     fb = f" ({det['fallback_reason']})" if det.get("fallback_reason") else ""
     _log_event("LOCALIZE", f"{req.query} via {det['backend']}{fb} -> {det['world']}", ok=det["found"])
     return det
@@ -249,15 +252,16 @@ async def api_arm_watch() -> dict[str, Any]:
         q = "center-roi"
         d = 0.62
         cam = "top"
-    global _armed_camera, _armed_positions, _wrist_watch_stale
+    global _armed_camera, _armed_positions, _armed_detection, _detection_stale
     ref = _detection_positions if cam == "wrist" else None
-    if ref is not None and (_wrist_watch_stale or _arm_moved_since(ref, await _arm_joint_positions(await srv._get_bridge()))):
+    if ref is not None and (_detection_stale or _arm_moved_since(ref, await _arm_joint_positions(await srv._get_bridge()))):
         msg = "The arm moved since the wrist detection; run Localize again before arming."
         _log_event("ROBO-JEV", msg, ok=False)
         raise HTTPException(status_code=409, detail=msg)
     res = await srv.robo_jev_arm_watch(*px, query=q, camera=cam, depth_m=d)
     _armed_camera = cam
     _armed_positions = ref
+    _armed_detection = _last_detection
     _log_event("ROBO-JEV", f"Armed watch on {q} @ {res['ref_pixel']}")
     return res
 
@@ -265,10 +269,13 @@ async def api_arm_watch() -> dict[str, Any]:
 @app.post("/api/robo_jev/check")
 async def api_check_reflex() -> dict[str, Any]:
     bridge = await srv._get_bridge()
-    global _wrist_watch_stale
+    global _wrist_watch_stale, _detection_stale
     if _armed_camera == "wrist" and _armed_positions is not None:
         if _wrist_watch_stale or _arm_moved_since(_armed_positions, await _arm_joint_positions(bridge)):
             _wrist_watch_stale = True
+            # Only the detection that supplied the invalidated watch goes stale; a newer one stays armable.
+            if _last_detection is _armed_detection:
+                _detection_stale = True
             # The wrist camera moved with the arm, so the armed reference pixel no longer applies.
             srv._robo_jev.watches.pop("wrist", None)
             res = {**srv._robo_jev.last_report, "ok": False, "aborted": False, "target_shifted": False,

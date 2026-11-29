@@ -459,6 +459,10 @@ async def guarded_recover(
         camera = "top" if gatekeeper.watch is not None else pending["camera"]
         if watch := gatekeeper.watches.get(camera):
             query = watch.query
+    if camera not in gatekeeper.watches and gatekeeper.watch is not None:
+        # The selected watch was invalidated (e.g. stale wrist after arm motion); recover against the remaining top watch.
+        camera = "top"
+        query = gatekeeper.watch.query
     q_rad = calib.ticks_to_rad((await bridge.get_state()).motors) if camera == "wrist" else None
     watch = gatekeeper.watches.get(camera)
     expected = calib.project_world_to_pixel(watch.world, camera, q_rad) if watch and watch.world is not None else None
