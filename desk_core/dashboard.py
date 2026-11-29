@@ -252,7 +252,7 @@ async def api_arm_watch() -> dict[str, Any]:
         q = "center-roi"
         d = 0.62
         cam = "top"
-    global _armed_camera, _armed_positions, _armed_detection, _detection_stale
+    global _armed_camera, _armed_positions, _armed_detection, _detection_stale, _wrist_watch_stale
     ref = _detection_positions if cam == "wrist" else None
     if ref is not None and (_detection_stale or _arm_moved_since(ref, await _arm_joint_positions(await srv._get_bridge()))):
         msg = "The arm moved since the wrist detection; run Localize again before arming."
@@ -262,6 +262,7 @@ async def api_arm_watch() -> dict[str, Any]:
     _armed_camera = cam
     _armed_positions = ref
     _armed_detection = _last_detection
+    _wrist_watch_stale = False
     _log_event("ROBO-JEV", f"Armed watch on {q} @ {res['ref_pixel']}")
     return res
 
@@ -298,7 +299,7 @@ async def api_check_reflex() -> dict[str, Any]:
 
 @app.post("/api/robo_jev/recover")
 async def api_guarded_recover() -> dict[str, Any]:
-    global _last_detection
+    global _last_detection, _detection_positions, _armed_camera, _armed_positions, _armed_detection
     q = (_last_detection or {}).get("query") or (srv._robo_jev.watch.query if srv._robo_jev.watch else "keys")
     res = await srv.robo_jev_guard(
         query=q,
@@ -306,6 +307,7 @@ async def api_guarded_recover() -> dict[str, Any]:
         use_gemini=bool(os.environ.get("GEMINI_API_KEY")),
     )
     if res.get("ok") and res.get("action") == "recalibrated" and res.get("world"):
+        cam = res.get("camera") or _armed_camera
         _last_detection = {
             **(_last_detection or {}),
             "found": True,
@@ -313,7 +315,15 @@ async def api_guarded_recover() -> dict[str, Any]:
             "label": q,
             "pixel": res["pixel"],
             "world": res["world"],
+            "camera": cam,
+            **({"depth_m": res["depth_m"]} if res.get("depth_m") is not None else {}),
         }
+        # Recovery re-armed the watch on `cam` (possibly the top fallback); keep the dashboard in step.
+        if cam != "wrist":
+            _detection_positions = None
+            _armed_positions = None
+        _armed_camera = cam
+        _armed_detection = _last_detection
     _log_event("RECOVER", f"action={res.get('action')} reason={res.get('reason', 'ok')}", ok=res.get("ok", False))
     return res
 

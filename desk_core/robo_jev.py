@@ -570,6 +570,8 @@ async def guarded_recover(
         return {
             "ok": True,
             "action": "recalibrated",
+            "camera": camera,
+            "depth_m": depth_m,
             "pixel": [round(new_px[0], 1), round(new_px[1], 1)],
             "world": {"x": wx, "y": wy, "z": wz},
             "target_xy": [wx, wy],
