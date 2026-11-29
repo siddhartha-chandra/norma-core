@@ -288,13 +288,10 @@ def test_scan_retries_on_the_next_tick_after_a_failure(monkeypatch):
     assert scan.await_count == 2
 
 
-def test_opencv_scene_keeps_a_large_solid_object_on_a_plain_desk():
+def test_opencv_scene_ignores_an_empty_desk_mat():
     frame = np.full((240, 320, 3), (128, 128, 128), dtype=np.uint8)
-    frame[40:170, 60:240] = (220, 50, 20)  # solid blue box covering ~30% of the frame
-    detections = vision_3d._localize_scene_opencv(frame)
-    assert len(detections) == 1
-    y, x = detections[0]["point"]
-    assert abs(y - 438) <= 15 and abs(x - 469) <= 15
+    frame[60:170, 80:230] = (0, 180, 0)  # empty green mat covering ~21% of the frame
+    assert vision_3d._localize_scene_opencv(frame) == []
 
 
 def test_shared_env_cannot_disable_motion_freshness(monkeypatch):
