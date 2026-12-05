@@ -1,6 +1,11 @@
 """Shared fixtures for the desk_core motion and IK tests (offline: mock bridge, no Station)."""
+import os
 from pathlib import Path
 import sys
+
+# Keep the suite hermetic: a live-rig .env (CAMERA_TOP, STATION_HOST, ...) must not
+# leak into tests that construct bridges with synthetic camera keys.
+os.environ["DESK_NO_DOTENV"] = "1"
 
 import numpy as np
 import pytest
