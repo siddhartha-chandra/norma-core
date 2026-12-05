@@ -19,6 +19,12 @@ To fully realize the potential of this approach, we had to build a lot from scra
 | **SmolVLA fine-tune** | [`software/ai/smolvla_py/`](software/ai/smolvla_py/) | Train + deploy a [SmolVLA](https://huggingface.co/docs/lerobot/smolvla) policy on the SO-101 arm |
 | **Gremlin** | [`shared/gremlin_go/`](shared/gremlin_go/) · [`shared/gremlin_py/`](shared/gremlin_py/) | High-performance Protobuf SDK for Go and Python — used across the station + drivers stack |
 
+## Explore & onboard
+
+- **Interactive guide:** open [`docs/interactive-guide.html`](docs/interactive-guide.html) in a browser — the full repository map, every component and MCP tool, run modes, verification commands, and a calibration deep-dive.
+- **Guided first workflow:** `uv run --offline --managed-python python scripts/guided_tour.py` — a narrated pick-and-place on the built-in mock simulation (no hardware or API keys needed).
+- **DESK-CORE operator rules:** [`AGENTS.md`](AGENTS.md) · architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+
 **Website:** [normacore.dev](https://normacore.dev)
 
 **Follow us:**
