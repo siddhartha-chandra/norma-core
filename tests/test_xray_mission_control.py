@@ -52,6 +52,10 @@ def test_dashboard_draws_heading_out_plan_held_by_separate_mcp_process(dashboard
     monkeypatch.setenv("DESK_XRAY_PORT", str(port))
     env = {**os.environ, "DESK_MOCK": "1", "DESK_MOCK_HEADING_OUT": "1", "DESK_NO_DOTENV": "1",
            "DESK_RUNLOG": "0", "DESK_XRAY_PORT": str(port)}
+    for name in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
     transport = StdioTransport(sys.executable, ["-m", "desk_core.mcp_server"], env=env, cwd=REPO, keep_alive=False)
 
     async def run():
@@ -112,3 +116,4 @@ def test_xray_endpoint_serves_only_a_held_scene_with_station_scope(dashboard_pro
     monkeypatch.setenv("DASHBOARD_TOKEN", "secret-token")
     assert client.get(XRAY_PATH).status_code == 401
     assert client.get(XRAY_PATH, headers={"x-dashboard-token": "secret-token"}).status_code == 200
+

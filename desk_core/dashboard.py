@@ -161,11 +161,14 @@ async def api_telemetry() -> dict[str, Any]:
     }
 
 
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _fetch_plan_owner_frame(port: int) -> tuple[int, str | None, bytes]:
     request = urllib.request.Request(f"http://127.0.0.1:{port}{XRAY_PATH}")
     if token := os.environ.get("DASHBOARD_TOKEN", "").strip():
         request.add_header("x-dashboard-token", token)
-    with urllib.request.urlopen(request, timeout=XRAY_OWNER_TIMEOUT_S) as response:
+    with _LOOPBACK_OPENER.open(request, timeout=XRAY_OWNER_TIMEOUT_S) as response:
         return response.status, response.headers.get(STATION_SCOPE_HEADER), response.read()
 
 
