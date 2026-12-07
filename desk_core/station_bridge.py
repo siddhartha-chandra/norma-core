@@ -59,6 +59,7 @@ SIGN_BIT_MASK = 0x8000
 FULL_STATE_LEN = 0x47
 GRIPPER_SLACK_STEPS = 120
 GRIPPER_CONTACT_CURRENT_MA = 20
+MOCK_COVER_HEIGHT_FRACTION = 0.5
 RAW_RX_MAX_AGE_S = 0.5
 PREFLIGHT_DEADBAND_TICKS = 1
 DEFAULT_MAX_STEP = int(os.environ.get("ROBOT_MAX_STEP_TICKS", "400"))
@@ -571,7 +572,7 @@ class MockStationBridge:
 
     def get_mock_riders(self, name: str) -> list[str]:
         held = self._scene_objects[name]
-        min_z = held["z"] + self._obj_height(name, held) * 0.5
+        min_z = held["z"] + self._obj_height(name, held) * MOCK_COVER_HEIGHT_FRACTION
         return [
             other_name
             for other_name, other in sorted(self._scene_objects.items(), key=lambda kv: kv[1].get("z", 0.0))

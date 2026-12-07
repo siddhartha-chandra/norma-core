@@ -843,7 +843,10 @@ async def plan_command(command: str) -> dict:
     async def _localize(query: str) -> dict:
         return await localize_3d(query=query, camera="top")
 
-    return await _plan_command(command, localize=_localize)
+    def can_unbury() -> bool:
+        return _supports_mock_unbury(_bridge if _bridge is not None else create_bridge())
+
+    return await _plan_command(command, localize=_localize, can_unbury=can_unbury)
 
 
 @mcp.tool()
@@ -1857,6 +1860,10 @@ async def _celebrate_mock_find(bridge: MockStationBridge) -> dict:
         return {"status": "stopped", "reason": str(exc)}
 
 
+def _supports_mock_unbury(bridge: StationBridge) -> bool:
+    return isinstance(bridge, MockStationBridge) and bridge.synthetic_top_projector() is not None
+
+
 @mcp.tool()
 @_traced
 @_motion_tool
@@ -1864,7 +1871,7 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     """Preview the next action or park up to two covers and fetch in synthetic Station mock.
 
     Record the exposed target and each cover as it is added using mock_scan_sightings.
-    With execute=True, collision-check each transfer and attempt a fist bump after fetching.
+    With execute=True, collision-check each transfer and attempt a fist bump after a new fetch.
     Stop if the target remains hidden.
     """
     from .heading_out import STACK_CLEARANCE_M
@@ -1875,7 +1882,7 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     bridge = await _get_bridge(warmup=False)
     parked: list[str] = []
     result = {"ok": False, "executed": False, "target": target, "parked": parked}
-    if not isinstance(bridge, MockStationBridge) or bridge.synthetic_top_projector() is None:
+    if not _supports_mock_unbury(bridge):
         return {**result, "problems": ["Unbury and fetch requires a synthetic Station mock scene"]}
     label = target.strip().casefold()
     if not label:
@@ -1907,7 +1914,13 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
                 remembered = last[0]
                 history = await store.list_sightings()
                 continue
-            cover = select_cover(remembered, history, visible, _calib.z_table())
+            target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
+            target_obj = scene["objects"].get(target_name)
+            cover = select_cover(
+                remembered, history, visible, _calib.z_table(),
+                target_radius_m=target_obj["radius_m"] if target_obj is not None else 0.0,
+                target_height_m=bridge._obj_height(target_name, target_obj) if target_obj is not None else 0.0,
+            )
             if cover is None:
                 return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}
             name = cover
@@ -1918,8 +1931,12 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
         x, y = anchor
         tray = scene["objects"].get("departure_tray") if found is not None else None
         if tray is not None:
-            z = tray["z"] + bridge._obj_height("departure_tray", tray) + STACK_CLEARANCE_M
-            candidates = [(tray["x"], tray["y"], z)]
+            support_z = tray["z"] + bridge._obj_height("departure_tray", tray)
+            destination = (tray["x"], tray["y"], support_z + STACK_CLEARANCE_M)
+            if (math.hypot(obj["x"] - tray["x"], obj["y"] - tray["y"]) <= 0.002
+                    and support_z - 0.002 <= obj["z"] <= destination[2] + 0.002):
+                return {**result, "ok": True, "fetched": found, "destination": destination}
+            candidates = [destination]
         else:
             offsets = ((0, -0.07), (-0.06, -0.05), (0.06, -0.05), (0, 0.09), (-0.09, 0.09), (0.09, 0.09))
             candidates = [(x + dx, y + dy, 0.0) for dx, dy in offsets]

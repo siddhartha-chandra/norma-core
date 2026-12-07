@@ -9,11 +9,56 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from desk_core import mcp_server as srv
 from desk_core.fist_bump import BUMP_RADIUS_M, BUMP_SPOT
+from desk_core.sightings import SightingsStore
+from desk_core.station_bridge import MockStationBridge
 
 
-@pytest.mark.parametrize("count", [0, 1, 2])
-def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
+@pytest.mark.parametrize("mode", ["live", "mock_with_camera_override"])
+def test_keys_question_remains_non_motion_without_synthetic_mock(monkeypatch, mode):
+    if mode == "live":
+        monkeypatch.setattr(srv, "_bridge", None)
+        monkeypatch.setenv("STATION_HOST", "station.invalid")
+        monkeypatch.delenv("DESK_MOCK", raising=False)
+    else:
+        bridge = MockStationBridge()
+        bridge.set_frame_override("top", b"non-synthetic camera")
+        monkeypatch.setattr(srv, "_bridge", bridge)
+
+    assert asyncio.run(srv.plan_command("Where are my keys?")) == {"route": "no_motion"}
+
+
+def test_preview_ignores_a_low_neighbor_that_does_not_hide_keys(monkeypatch, tmp_path):
+    monkeypatch.setenv("DESK_MOCK_HEADING_OUT", "1")
+    monkeypatch.delenv("DESK_MOCK_HIVE_SEED", raising=False)
+    bridge = MockStationBridge()
+    monkeypatch.setattr(srv, "_bridge", bridge)
+    monkeypatch.setattr(srv, "_obstacles", {})
+    monkeypatch.setattr(srv, "_unlocalized_obstacles", set())
+    monkeypatch.setattr(srv, "_sightings", SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=False))
+
+    async def run():
+        keys = bridge.get_mock_scene_state()["objects"]["keys"]
+        await srv.mock_scan_sightings()
+        bridge.add_mock_object("low_neighbor", keys["x"] - 0.04, keys["y"], 0.01,
+                               shape="mobile_phone", radius_m=0.024)
+        assert bridge.get_mock_riders("keys") == []
+        bridge.add_mock_object("wallet", keys["x"] + 0.03, keys["y"], 0.045,
+                               shape="wallet", radius_m=0.024)
+        assert bridge.get_mock_riders("keys") == ["wallet"]
+        scan = await srv.mock_scan_sightings()
+        assert {"low_neighbor", "wallet"} <= set(scan["visible"])
+        assert "keys" not in scan["visible"]
+
+        preview = await srv.unbury_and_fetch()
+        assert preview["ok"] and preview["next"]["object"] == "wallet", preview
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("count,x_offset", [(0, 0), (1, 0), (2, 0), (1, -0.03)])
+def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_offset):
     env = {
         **os.environ,
         "DESK_MOCK": "1",
@@ -42,7 +87,7 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
         remembered = await call(session, "last_seen", label="keys")
         covers = ["wallet", "mobile_phone"][:count]
         for i, cover in enumerate(covers):
-            await call(session, "mock_add_object", name=cover, shape=cover, x=keys["x"], y=keys["y"],
+            await call(session, "mock_add_object", name=cover, shape=cover, x=keys["x"] + x_offset, y=keys["y"],
                        z=0.045 + i * 0.025, radius_m=0.024)
             before = await call(session, "mock_scene_state")
             missing = await call(session, "unbury_and_fetch", execute=True)
@@ -98,6 +143,15 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
             assert final["objects"][cover]["z"] == pytest.approx(0, abs=0.002)
         if count == 2:
             assert final["objects"][covers[0]]["x"] != pytest.approx(final["objects"][covers[1]]["x"], abs=0.002)
+        if count == 0:
+            motors = (await call(session, "get_state"))["motors"]
+            repeated = await call(session, "execute_sequence", steps=plan["steps"])
+            again = repeated["trace"][0]["result"]
+            assert repeated["ok"] and again["fetched"] == "keys", again
+            assert not again["executed"]
+            assert "celebration" not in again
+            assert await call(session, "mock_scene_state") == final
+            assert (await call(session, "get_state"))["motors"] == motors
 
     async def connect():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

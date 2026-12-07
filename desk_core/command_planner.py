@@ -87,7 +87,10 @@ def _unpack(answers: dict[str, Any]) -> tuple[bool, str, float]:
     return motion, str(tpl.get("choice", "none")), float(tpl.get("confidence", 0.0))
 
 
-async def plan_command(command: str, localize: Localize, timeout_s: float = 8.0) -> dict[str, Any]:
+async def plan_command(
+    command: str, localize: Localize, timeout_s: float = 8.0, *,
+    can_unbury: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
     """Return {route, ...}. route is 'motion' (with template, slots, grounding, steps), or
     'no_motion', 'unsupported', 'not_found', or 'unavailable' (caller should use its LLM path)."""
     if _SORT_HIVE.fullmatch(command.strip()):
@@ -97,6 +100,8 @@ async def plan_command(command: str, localize: Localize, timeout_s: float = 8.0)
         return {"route": "motion", "template": "heading_out", "slots": {}, "grounding": {},
                 "steps": [{"tool": "heading_out", "args": {"execute": True}}]}
     if _WHERE_ARE_MY_KEYS.fullmatch(command.strip()):
+        if can_unbury is None or not can_unbury():
+            return {"route": "no_motion"}
         return {"route": "motion", "template": "unbury_and_fetch", "slots": {"target": "keys"}, "grounding": {},
                 "steps": [{"tool": "unbury_and_fetch", "args": {"target": "keys", "execute": True}}]}
 
