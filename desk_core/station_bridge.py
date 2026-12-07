@@ -59,6 +59,7 @@ SIGN_BIT_MASK = 0x8000
 FULL_STATE_LEN = 0x47
 GRIPPER_SLACK_STEPS = 120
 GRIPPER_CONTACT_CURRENT_MA = 20
+GRIPPER_OPEN_TOL_TICKS = 25
 MOCK_COVER_HEIGHT_FRACTION = 0.5
 RAW_RX_MAX_AGE_S = 0.5
 PREFLIGHT_DEADBAND_TICKS = 1
@@ -147,6 +148,7 @@ class MotorState:
     range_min: int
     range_max: int
     error_status: int = 0
+    load: int | None = None  # Synthetic load units in mock; not populated by the live bridge.
 
     def to_norm(self) -> float:
         span = self.range_max - self.range_min
@@ -242,6 +244,7 @@ class MockStationBridge:
 
     def reset_mock_scene(self) -> dict[str, Any]:
         self._ee_pos = [0.28, 0.0, 0.25]
+        self.set_mock_load_contact(None)
         self._held_object = None
         self._held_riders = []
         if self._hive_seed is not None:
@@ -370,7 +373,17 @@ class MockStationBridge:
         log.info("MockStationBridge connected (%d-DOF offline desk mode)", self.num_joints)
 
     async def get_state(self) -> RobotState:
-        return RobotState("MOCK-BUS-0001", [self._motors[i] for i in sorted(self._motors)], self._torque_on)
+        contact = self._load_contact
+        load = self._contact_load if contact is not None and math.dist(contact, self._ee_pos) <= 0.003 else 0
+        motors = [self._motors[i] for i in sorted(self._motors)]
+        for motor in motors:
+            motor.load = load if motor.id == 2 else 0
+        return RobotState("MOCK-BUS-0001", motors, self._torque_on)
+
+    def set_mock_load_contact(self, point: tuple[float, float, float] | None, load: int = 0) -> None:
+        """Simulate an unmodeled contact at a table-relative TCP point."""
+        self._load_contact = point
+        self._contact_load = load
 
     async def list_cameras(self) -> list[str]:
         return ["mock-top", "mock-wrist"]

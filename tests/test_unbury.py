@@ -1,5 +1,6 @@
 """Unbury through the actual MCP command route and Station mock with MuJoCo preflight."""
 import asyncio
+import math
 import os
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from desk_core import mcp_server as srv
+from desk_core.fist_bump import BUMP_RADIUS_M, BUMP_SPOT
 from desk_core.sightings import SightingsStore
 from desk_core.station_bridge import MockStationBridge
 
@@ -137,6 +139,7 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_
             before = await call(session, "mock_scene_state")
             missing = await call(session, "unbury_and_fetch", execute=True)
             assert not missing["ok"] and not missing["executed"]
+            assert "celebration" not in missing
             assert "No visible cover matches" in missing["problems"][0]
             assert await call(session, "mock_scene_state") == before
             scan = await call(session, "mock_scan_sightings")
@@ -147,17 +150,36 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_
         before = await call(session, "mock_scene_state")
         preview = await call(session, "unbury_and_fetch")
         assert preview["ok"] and not preview["executed"], preview
+        assert "celebration" not in preview
         assert preview["next"]["object"] == (covers[-1] if covers else "keys")
         assert await call(session, "mock_scene_state") == before
 
         plan = await call(session, "plan_command", command="Where are my keys?")
         assert plan["template"] == "unbury_and_fetch"
+        contact = ("none", "fist", "obstacle")[count]
+        assert (await call(session, "mock_set_fist_bump_contact", contact=contact))["ok"]
         sequence = await call(session, "execute_sequence", steps=plan["steps"])
         report = sequence["trace"][0]["result"]
         assert sequence["ok"], report
         assert report["executed"] and report["fetched"] == "keys"
         assert report["parked"] == covers[::-1]
         final = await call(session, "mock_scene_state")
+        celebration = report["celebration"]
+        assert celebration["status"] == ("timed_out", "bumped", "obstructed")[count], celebration
+        assert list(final["ee_pos"].values()) == pytest.approx(celebration["position"], abs=0.0001)
+        motors = (await call(session, "get_state"))["motors"]
+        gripper = next(m for m in motors if m["id"] == 8)
+        assert gripper["position"] == gripper["range_max" if contact == "fist" else "range_min"]
+        if contact == "fist":
+            assert celebration["jaw_open_delay_ms"] < 100
+        if contact == "obstacle":
+            assert BUMP_SPOT[0] - 0.014 < final["ee_pos"]["x"] < BUMP_SPOT[0] - BUMP_RADIUS_M
+            assert "jaw_open_delay_ms" not in celebration
+            still_stopped = await call(session, "unbury_and_fetch", execute=True)
+            assert not still_stopped["executed"] and "celebration" not in still_stopped
+            assert await call(session, "mock_scene_state") == final
+        else:
+            assert math.dist(celebration["position"], BUMP_SPOT) < BUMP_RADIUS_M
         assert final["held_object"] is None
         assert final["objects"]["mug"] == initial["objects"]["mug"]
         tray = final["objects"]["departure_tray"]
@@ -174,6 +196,7 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_
             again = repeated["trace"][0]["result"]
             assert repeated["ok"] and again["fetched"] == "keys", again
             assert not again["executed"]
+            assert "celebration" not in again
             assert await call(session, "mock_scene_state") == final
             assert (await call(session, "get_state"))["motors"] == motors
 
