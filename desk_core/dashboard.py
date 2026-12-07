@@ -19,6 +19,7 @@ import os
 import secrets
 import time
 from collections import deque
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
+from . import benchmark
 from . import mcp_server as srv
 from .robo_jev import check_reflex_and_abort
 from .vision_3d import (
@@ -671,6 +673,7 @@ DASHBOARD_HTML = """<!doctype html>
       <span id="jev-latency" class="badge">ROBO-JEV: CPU CV (0 ms)</span>
     </div>
     <div style="display:flex;gap:10px;align-items:center;">
+      <a href="/benchmark" style="color:#93c5fd">Benchmark</a>
       <button class="first-light" onclick="runFirstLight()">Run 07:30 First-Light Routine</button>
       <button class="estop-btn" onclick="triggerEstop()">E-STOP</button>
     </div>
@@ -944,6 +947,42 @@ DASHBOARD_HTML = """<!doctype html>
 @app.get("/", response_class=HTMLResponse)
 async def index() -> str:
     return DASHBOARD_HTML
+
+
+@app.get("/benchmark", response_class=HTMLResponse)
+def benchmark_slide() -> HTMLResponse:
+    path = Path(os.environ.get("DESK_BENCHMARK_LOG") or benchmark.DEFAULT_LOG)
+    status = 200
+    try:
+        rows = benchmark.scoreboard(benchmark.read_trials(path))
+        headings = "".join(f'<th scope="col">{escape(heading)}</th>' for heading in benchmark.HEADERS)
+        body = "".join(f'<tr><th scope="row">{escape(label)}</th><td>{escape(baseline)}</td>'
+                       f"<td>{escape(desk_core)}</td></tr>" for label, baseline, desk_core in rows)
+        content = f"<table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table>"
+    except (OSError, ValueError):
+        content = "<p>No usable trial log. Generate a run and set DESK_BENCHMARK_LOG to its calls.jsonl.</p>"
+        status = 503
+    return HTMLResponse(f"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(benchmark.TITLE)}</title>
+<style>
+body {{ background: #0b1220; color: #e2e8f0; font: 1.1rem system-ui; max-width: 58rem; margin: 2rem auto; padding: 0 1rem; }}
+a {{ color: #93c5fd; }}
+table {{ width: 100%; border-collapse: collapse; background: #111c2e; }}
+th, td {{ padding: .75rem; border-bottom: 1px solid #334155; text-align: right; }}
+th:first-child {{ text-align: left; }}
+thead {{ color: #93c5fd; }}
+p {{ color: #cbd5e1; }}
+</style>
+<main>
+<a href="/">Mission Control</a>
+<h1>{escape(benchmark.TITLE)}</h1>
+{content}
+<p>{escape(benchmark.NOTE)}</p>
+</main>
+</html>""", status_code=status)
 
 
 def main() -> None:
