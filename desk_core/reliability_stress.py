@@ -445,24 +445,34 @@ async def _run_single_trial(
             target_xy=(ref_wx, ref_wy),
         )
         monitor.state = await bridge.get_state()
+        shift_t0: float | None = None
+        abort_t: float | None = None
         async with monitor:
             for step_idx in range(1, total_steps + 1):
                 if step_idx == 2:
+                    shift_t0 = time.perf_counter()
                     bridge.set_frame_override("top", frame_after)
                 if monitor.report is not None or bridge.abort_source == "reflex":
+                    abort_t = time.perf_counter()
                     break
                 step_target = dict(base_pos)
                 step_target[1] = base_pos[1] + step_idx * 15
                 try:
                     await bridge.send_joint_targets(step_target)
                 except RuntimeError:
+                    abort_t = time.perf_counter()
                     break
                 steps_before_abort = step_idx
                 monitor.state = await bridge.get_state()
                 await asyncio.sleep(0.02)
 
         reflex_report = monitor.report or {}
-        perturbation_latency_ms = float(reflex_report.get("total_roundtrip_ms", 0.0))
+        report_roundtrip_ms = float(reflex_report.get("total_roundtrip_ms", 0.0))
+        if shift_t0 is not None and abort_t is not None:
+            end_to_end_latency_ms = (abort_t - shift_t0) * 1000.0
+            perturbation_latency_ms = max(end_to_end_latency_ms, report_roundtrip_ms)
+        else:
+            perturbation_latency_ms = report_roundtrip_ms
         interrupted_mid_flight = 0 < steps_before_abort < total_steps
 
         aborted_fast = (
