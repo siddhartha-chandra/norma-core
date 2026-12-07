@@ -27,7 +27,8 @@ def test_keys_question_remains_non_motion_without_synthetic_mock(monkeypatch, mo
     assert asyncio.run(srv.plan_command("Where are my keys?")) == {"route": "no_motion"}
 
 
-def test_preview_ignores_a_low_neighbor_that_does_not_hide_keys(monkeypatch, tmp_path):
+@pytest.fixture
+def heading_out_mock(monkeypatch, tmp_path):
     monkeypatch.setenv("DESK_MOCK_HEADING_OUT", "1")
     monkeypatch.delenv("DESK_MOCK_HIVE_SEED", raising=False)
     bridge = MockStationBridge()
@@ -35,6 +36,11 @@ def test_preview_ignores_a_low_neighbor_that_does_not_hide_keys(monkeypatch, tmp
     monkeypatch.setattr(srv, "_obstacles", {})
     monkeypatch.setattr(srv, "_unlocalized_obstacles", set())
     monkeypatch.setattr(srv, "_sightings", SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=False))
+    return bridge
+
+
+def test_preview_ignores_a_low_neighbor_that_does_not_hide_keys(heading_out_mock):
+    bridge = heading_out_mock
 
     async def run():
         keys = bridge.get_mock_scene_state()["objects"]["keys"]
@@ -48,6 +54,23 @@ def test_preview_ignores_a_low_neighbor_that_does_not_hide_keys(monkeypatch, tmp
         scan = await srv.mock_scan_sightings()
         assert {"low_neighbor", "wallet"} <= set(scan["visible"])
         assert "keys" not in scan["visible"]
+
+        preview = await srv.unbury_and_fetch()
+        assert preview["ok"] and preview["next"]["object"] == "wallet", preview
+
+    asyncio.run(run())
+
+
+def test_preview_recognizes_cover_exactly_at_mock_height_cutoff(monkeypatch, heading_out_mock):
+    monkeypatch.setattr(srv._calib, "z_table", lambda: 0.00237)
+    bridge = heading_out_mock
+
+    async def run():
+        bridge.add_mock_object("keys", -0.09, 0.18, 0.0087, radius_m=0.018)
+        await srv.mock_scan_sightings()
+        bridge.add_mock_object("wallet", -0.09, 0.18, 0.0312, shape="wallet", radius_m=0.024)
+        assert bridge.get_mock_riders("keys") == ["wallet"]
+        await srv.mock_scan_sightings()
 
         preview = await srv.unbury_and_fetch()
         assert preview["ok"] and preview["next"]["object"] == "wallet", preview

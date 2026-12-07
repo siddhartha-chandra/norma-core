@@ -15,8 +15,8 @@ def select_cover(
     target_radius_m: float, target_height_m: float,
 ) -> str | None:
     """Choose an exposed, later-seen item still occupying the remembered spot."""
-    target_z = target.z if target.z is not None else table_z
-    min_cover_z = target_z + target_height_m * MOCK_COVER_HEIGHT_FRACTION
+    target_base_z = round(target.z - table_z, 4) if target.z is not None else 0.0
+    min_cover_z = target_base_z + target_height_m * MOCK_COVER_HEIGHT_FRACTION
     latest = {}
     for sighting in history:  # newest first
         latest.setdefault(sighting.label.casefold(), sighting)
@@ -29,7 +29,7 @@ def select_cover(
         z = table_z + obj["z"]
         if item.z is not None and abs(z - item.z) > POSITION_TOL_M:
             continue
-        if z < min_cover_z:
+        if obj["z"] < min_cover_z:
             continue
         if math.hypot(item.x - target.x, item.y - target.y) < obj["radius_m"] + target_radius_m:
             return name
