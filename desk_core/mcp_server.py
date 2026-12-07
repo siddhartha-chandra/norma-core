@@ -41,6 +41,7 @@ from fastmcp.utilities.types import Image
 from PIL import Image as PILImage
 from pydantic import StrictBool, TypeAdapter
 
+from . import thinking_idle
 from .calib_store import CalibrationStore, TICKS_PER_RAD
 from .hive import HIVE_SHAPE, POSITION_TOL_M, Layout, Obstacle, Tile, plan_hive
 from .ik_adapter import IKAdapter
@@ -66,6 +67,8 @@ _flange_lock = asyncio.Lock()
 ## added by Abhi
 _motion_owner: asyncio.Task | None = None
 _estop_lock = asyncio.Lock()
+_thinking = thinking_idle.ThinkingIdle()
+_thinking_observed_bridge: LiveStationBridge | None = None
 _main_control: MainControl | None = None
 _connect_cooldown_until = 0.0
 
@@ -138,6 +141,7 @@ def _motion_tool(fn):
         async with _flange_lock:
             _motion_owner = task
             try:
+                await _thinking.stop()
                 return await fn(*args, **kwargs)
             finally:
                 _motion_owner = None
@@ -287,10 +291,14 @@ mcp = FastMCP("desk-core", lifespan=_xray_server_lifespan)
 @_traced
 async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
     """Inspect camera feed(s) ('top', or 'wrist' = gripper eye-in-hand; there is no separate wrist camera) and live ST3215 joint telemetry in one round-trip."""
+    global _thinking_observed_bridge
     bridge = await _get_bridge()
+    want_views = views or ["top", "wrist"]
+    full_live_observation = isinstance(bridge, LiveStationBridge) and {"top", "wrist"} <= set(want_views)
+    if full_live_observation:
+        _thinking_observed_bridge = None
     if bridge.abort_source != "reflex":
         bridge.rearm()
-    want_views = views or ["top", "wrist"]
     st = await bridge.get_state()
     summary = {
         "bus_serial": st.bus_serial,
@@ -312,12 +320,24 @@ async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
         ],
     }
     out: list = [json.dumps(summary, indent=2)]
+    captured = {}
     for cam in want_views:
         try:
-            jpeg = await bridge.get_frame(cam, denoise=denoise)
+            if full_live_observation and cam in ("top", "wrist"):
+                requested_at = time.monotonic()
+                jpeg = await bridge.get_frame(cam, denoise=denoise, strict_camera=True)
+                key = bridge._resolve_cam_key(cam, strict=True)
+                received_at = bridge.frame_received_at.get(key, 0)
+                if received_at >= requested_at:
+                    captured[cam] = key
+            else:
+                jpeg = await bridge.get_frame(cam, denoise=denoise)
             out.append(Image(data=jpeg, format="jpeg"))
         except Exception as exc:
             out.append(f"[camera {cam!r} unavailable: {exc}]")
+    if (full_live_observation and {"top", "wrist"} <= captured.keys() and captured["top"] != captured["wrist"]
+            and bridge.abort_source is None and _thinking_live_link_ready(bridge.link_status())):
+        _thinking_observed_bridge = bridge
     return out
 
 
@@ -541,10 +561,12 @@ async def move_to_home(max_step: int = DEFAULT_MAX_STEP, timeout_s: float = 30.0
 @_traced
 async def estop() -> dict:
     """Emergency stop: freeze every motor immediately at its current encoder reading (or cut torque if stale)."""
-    global _overlay_path
+    global _overlay_path, _thinking_observed_bridge
     _overlay_path = ()
     ## added by Abhi
     async with _estop_lock:
+        _thinking_observed_bridge = None
+        _thinking.interrupt()
         owner = _motion_owner
         if owner is not None and owner is not asyncio.current_task():
             owner.cancel()
@@ -783,8 +805,20 @@ async def pixel_to_world(
 
 ### 2. Find the requested object in a camera frame
 # Existing MCP tool
+def _guard_overhead_scan(fn):
+    @functools.wraps(fn)
+    async def wrapper(query=None, *args, **kwargs):
+        if query is None:
+            async with thinking_idle.overhead_scan():
+                return await fn(query, *args, **kwargs)
+        return await fn(query, *args, **kwargs)
+
+    return wrapper
+
+
 @mcp.tool()
 @_traced
+@_guard_overhead_scan
 async def localize_3d(
     query: str | None = None,
     camera: str = "top",
@@ -917,8 +951,8 @@ async def where_was(label: str, time: float) -> dict:
 
 @mcp.tool()
 @_traced
-async def plan_command(command: str) -> dict:
-    """Route a natural-language command with Jev: returns an execute_sequence plan for pick/place/home templates, or a non-motion route. Dry run; never moves the arm."""
+async def plan_command(command: str, animate: bool = False) -> dict:
+    """Route a natural-language command with Jev without executing its plan. With animate=True, allow empty-jaw thinking gestures while waiting."""
 
     async def _localize(query: str) -> dict:
         return await localize_3d(query=query, camera="top")
@@ -926,7 +960,133 @@ async def plan_command(command: str) -> dict:
     def can_unbury() -> bool:
         return _supports_mock_unbury(_bridge if _bridge is not None else create_bridge())
 
-    return await _plan_command(command, localize=_localize, can_unbury=can_unbury)
+    lease = _start_thinking() if animate else None
+    try:
+        return await _plan_command(command, localize=_localize, can_unbury=can_unbury)
+    finally:
+        if lease is not None:
+            await _thinking.stop(lease)
+
+
+@mcp.tool()
+async def set_thinking_idle(active: bool, lease: str | None = None) -> dict:
+    """Start a bounded thinking gesture while an operator client waits for a backend; stop with the returned lease when it replies."""
+    if active:
+        return {"lease": _start_thinking()}
+    await _thinking.stop(lease)
+    return {"lease": None}
+
+
+def _start_thinking() -> str | None:
+    if _flange_lock.locked() or _estop_lock.locked() or not _follow_motor_rx:
+        return None
+    return _thinking.start(_play_thinking_idle)
+
+
+def _thinking_live_link_ready(link: dict) -> bool:
+    age = link.get("rx_age_ms")
+    return link.get("socket_up") is True and link.get("resyncing") is False and age is not None and 0 <= age <= 5000
+
+
+async def _play_thinking_idle(stop: asyncio.Event):
+    from .ik_mujoco import PlanningError
+
+    global _thinking_observed_bridge
+    bridge = await _get_bridge(warmup=False)
+    live = isinstance(bridge, LiveStationBridge)
+    mock = isinstance(bridge, MockStationBridge)
+    if not (live or mock):
+        return
+
+    async def read_safe_state():
+        if stop.is_set() or bridge.abort_source is not None:
+            return None
+        if live and (_thinking_observed_bridge is not bridge or not _obstacles
+                     or _unlocalized_obstacles or not _thinking_live_link_ready(bridge.link_status())):
+            return None
+        st = await bridge.get_state()
+        if not st.torque_enabled or any(m.error_status for m in st.motors):
+            return None
+        if mock and bridge.get_mock_scene_state()["held_object"] is not None:
+            return None
+        return _live_preflight_state(bridge, st) if live else st
+
+    def joints(st, target=None):
+        return np.asarray(_calib.ticks_to_rad([
+            replace(m, position=target.get(m.id, m.position)) if target else m for m in st.motors
+        ]))
+
+    try:
+        initial = await read_safe_state()
+        if initial is None:
+            return
+        center, ranges = initial.positions(), initial.ranges()
+        if live:
+            lo, hi = ranges[8]
+            ranges[8] = max(lo, hi - GRIPPER_OPEN_TOL_TICKS), hi
+        start_joints = joints(initial)
+        obstacles = list(_obstacles.values())
+        planner = await asyncio.to_thread(_mujoco_planner, initial, obstacles, 0.6)
+        start_xyz = planner.flange_pose(start_joints)[0]
+        if mock:
+            mock_xyz = np.array(list(bridge.get_mock_scene_state()["ee_pos"].values()))
+
+        sample = 0
+        while not stop.is_set():
+            current = await read_safe_state()
+            if current is None or list(_obstacles.values()) != obstacles:
+                return
+            positions = current.positions()
+            mid, tick = thinking_idle.gesture(sample, center, ranges)
+            if positions[mid] == tick:
+                sample += 1
+            else:
+                max_step = min(thinking_idle.MAX_STEP_TICKS, DEFAULT_MAX_STEP)
+                if abs(tick - positions[mid]) > max_step:
+                    return
+                target = {mid: tick}
+                q_current = joints(current)
+                q_goal = joints(current, target)
+                gripper = current.motors[-1]
+                if mid == gripper.id:
+                    start_tick = positions[mid]
+                    for jaw_tick in range(min(start_tick, tick), max(start_tick, tick) + 1):
+                        planner.set_gripper_open_fraction(replace(gripper, position=jaw_tick).to_norm())
+                        planner.validate_segment(q_current, q_current)
+                else:
+                    planner.set_gripper_open_fraction(gripper.to_norm())
+                    planner.validate_segment(q_current, q_goal)
+                with thinking_idle.idle_window() as clear:
+                    if clear:
+                        async with _thinking.write_lock:
+                            if stop.is_set() or bridge.abort_source is not None:
+                                return
+                            if live:
+                                try:
+                                    applied = await bridge.send_joint_targets(target, max_step=max_step, preflight_start=current)
+                                except PreflightWriteUncertain:
+                                    _thinking_observed_bridge = None
+                                    await bridge.abort()
+                                    return
+                                try:
+                                    settled = applied == target and await bridge.wait_settle(target, tol_ticks=4, timeout_s=0.35)
+                                except RuntimeError:
+                                    settled = False
+                                if not settled:
+                                    _thinking_observed_bridge = None
+                                    if bridge.abort_source is None:
+                                        await bridge.abort()
+                                    return
+                            else:
+                                applied = await bridge.send_joint_targets(target, max_step=max_step)
+                                if applied != target:
+                                    return
+                                bridge.set_mock_ee_pose(*(mock_xyz + planner.flange_pose(q_goal)[0] - start_xyz))
+                        sample += 1
+            if await thinking_idle.paused(stop, thinking_idle.PERIOD_S):
+                return
+    except PlanningError as exc:
+        _log.debug("Thinking idle unavailable: %s", exc)
 
 
 @mcp.tool()
@@ -1088,8 +1248,9 @@ async def get_calib_status() -> dict:
 async def reload_config() -> dict:
     """Hot-reload calib/rig_calib.json and the Pink IK module without restarting the MCP server."""
     ## added by Abhi
-    global _main_control, _overlay_path
+    global _main_control, _overlay_path, _thinking_observed_bridge
     _overlay_path = ()
+    _thinking_observed_bridge = None
     cal_status = _calib.reload()
     _main_control = None  # Captured poses use the calibration active when their images were taken.
     _ik.reload()

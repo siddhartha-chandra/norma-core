@@ -42,6 +42,9 @@ class MuJoCoPlanner:
         if not math.isfinite(shoulder_torque_limit_nm) or shoulder_torque_limit_nm <= 0:
             raise PlanningError("Shoulder torque limit must be positive and finite")
         self.torque_limit = shoulder_torque_limit_nm
+        self._urdf_path = urdf_path
+        self._gripper_source: ET.Element | None = None
+        self._gripper_open_fraction = gripper_open_fraction
 
         root = ET.parse(urdf_path).getroot()
         if gripper_open_fraction != 1.0:
@@ -87,6 +90,12 @@ class MuJoCoPlanner:
 
     @staticmethod
     def _pose_gripper(root: ET.Element, open_fraction: float) -> None:
+        for _, origin, xyz, rotation in MuJoCoPlanner._gripper_poses(root, open_fraction):
+            origin.set("xyz", " ".join(map(str, xyz)))
+            origin.set("rpy", " ".join(map(str, rotation.as_euler("xyz"))))
+
+    @staticmethod
+    def _gripper_poses(root: ET.Element, open_fraction: float):
         gear = root.find("./joint[@name='rev_motor_08']")
         if gear is None or not 0 <= open_fraction <= 1:
             raise PlanningError("Cannot model the measured gripper opening")
@@ -110,8 +119,20 @@ class MuJoCoPlanner:
                 xyz += rotation.apply(axis * q)
             else:
                 rotation *= Rotation.from_rotvec(axis * q)
-            origin.set("xyz", " ".join(map(str, xyz)))
-            origin.set("rpy", " ".join(map(str, rotation.as_euler("xyz"))))
+            yield joint.find("child").get("link"), origin, xyz, rotation
+
+    def set_gripper_open_fraction(self, open_fraction: float) -> None:
+        """Repose the fixed jaw and gear bodies before checking an idle waypoint."""
+        if self._gripper_open_fraction == open_fraction:
+            return
+        if self._gripper_source is None:
+            self._gripper_source = ET.parse(self._urdf_path).getroot()
+        for name, _, xyz, rotation in self._gripper_poses(self._gripper_source, open_fraction):
+            body = self.model.body(name)
+            body.pos[:] = xyz
+            x, y, z, w = rotation.as_quat()
+            body.quat[:] = (w, x, y, z)
+        self._gripper_open_fraction = open_fraction
 
     @staticmethod
     def _add_obstacle(spec: mujoco.MjSpec, obstacle: SceneObstacle, index: int) -> None:
