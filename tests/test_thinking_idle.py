@@ -1,5 +1,6 @@
 import asyncio
 import sys
+import time
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
@@ -9,6 +10,7 @@ import pytest
 from desk_core import mcp_server as server, thinking_idle
 from desk_core.ik_mujoco import MuJoCoPlanner, PlanningError
 from desk_core.llm_plugins import AgentStepResponse, AgentToolCall, run_agent_command
+from desk_core.station_bridge import LiveStationBridge
 
 
 @pytest.fixture
@@ -22,6 +24,71 @@ def idle_rig(monkeypatch, tmp_path, mock_bridge):
     monkeypatch.setattr(thinking_idle, "PERIOD_S", 0.003)
     monkeypatch.setenv("DESK_MOCK_SYNTHETIC", "1")
     return mock_bridge
+
+
+@pytest.fixture
+def live_idle_rig(idle_rig, monkeypatch):
+    state = asyncio.run(idle_rig.get_state())
+    state.bus_serial = server._calib.data["hardware"]["bus_serial"]
+    state.motors[-1].position = state.motors[-1].range_max
+    bridge = LiveStationBridge(target_bus=state.bus_serial, follow_motor_rx=True)
+
+    async def get_state():
+        bridge.rx_received_at.update({(state.bus_serial, m.id): time.monotonic() for m in state.motors})
+        return state
+
+    monkeypatch.setattr(bridge, "get_state", get_state)
+    monkeypatch.setattr(bridge, "get_frame", AsyncMock(return_value=b"jpeg"))
+    monkeypatch.setattr(bridge, "link_status", lambda: {"socket_up": True, "resyncing": False, "rx_age_ms": 2})
+    monkeypatch.setattr(bridge, "wait_settle", AsyncMock(return_value=True))
+    monkeypatch.setattr(server, "_bridge", bridge)
+    monkeypatch.setattr(server, "_thinking_observed_bridge", None)
+    monkeypatch.setattr(server, "_unlocalized_obstacles", set())
+    return bridge, state
+
+
+def test_live_thinking_needs_a_healthy_observation_and_registered_workspace(live_idle_rig, monkeypatch):
+    bridge, state = live_idle_rig
+    stop = asyncio.Event()
+
+    async def send(targets, **kwargs):
+        stop.set()
+        return targets
+
+    targets = AsyncMock(side_effect=send)
+    monkeypatch.setattr(bridge, "send_joint_targets", targets)
+    monkeypatch.setattr(thinking_idle, "gesture", lambda *_: (7, state.motors[6].position + 2))
+
+    async def run():
+        await server.update_scene_obstacle("tray", 0.55, 0.4)
+        await server._play_thinking_idle(stop)
+        targets.assert_not_awaited()
+
+        await server.observe(views=["top"])
+        bridge.get_frame.side_effect = [b"top", RuntimeError("wrist unavailable")]
+        await server.observe()
+        await server._play_thinking_idle(stop)
+        targets.assert_not_awaited()
+
+        bridge.get_frame.side_effect = None
+        await server.observe()
+        assert {call.args[0] for call in bridge.get_frame.await_args_list if call.kwargs.get("strict_camera")} == {
+            "top", "wrist",
+        }
+        await server.update_scene_obstacle("tray", 0, 0, remove=True)
+        await server._play_thinking_idle(stop)
+        targets.assert_not_awaited()
+
+        await server.update_scene_obstacle("tray", 0.55, 0.4)
+        server._unlocalized_obstacles.add("mug")
+        await server._play_thinking_idle(stop)
+        targets.assert_not_awaited()
+
+        await server.update_scene_obstacle("mug", 0.55, -0.4)
+        await asyncio.wait_for(server._play_thinking_idle(stop), 5)
+        targets.assert_awaited_once()
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("example", ["dry-run", "holding"])

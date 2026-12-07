@@ -65,6 +65,7 @@ _flange_lock = asyncio.Lock()
 _motion_owner: asyncio.Task | None = None
 _estop_lock = asyncio.Lock()
 _thinking = thinking_idle.ThinkingIdle()
+_thinking_observed_bridge: LiveStationBridge | None = None
 _main_control: MainControl | None = None
 _connect_cooldown_until = 0.0
 
@@ -210,10 +211,14 @@ mcp = FastMCP("desk-core")
 @_traced
 async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
     """Inspect camera feed(s) ('top', or 'wrist' = gripper eye-in-hand; there is no separate wrist camera) and live ST3215 joint telemetry in one round-trip."""
+    global _thinking_observed_bridge
     bridge = await _get_bridge()
+    want_views = views or ["top", "wrist"]
+    full_live_observation = isinstance(bridge, LiveStationBridge) and {"top", "wrist"} <= set(want_views)
+    if full_live_observation:
+        _thinking_observed_bridge = None
     if bridge.abort_source != "reflex":
         bridge.rearm()
-    want_views = views or ["top", "wrist"]
     st = await bridge.get_state()
     summary = {
         "bus_serial": st.bus_serial,
@@ -235,12 +240,20 @@ async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
         ],
     }
     out: list = [json.dumps(summary, indent=2)]
+    captured = set()
     for cam in want_views:
         try:
-            jpeg = await bridge.get_frame(cam, denoise=denoise)
+            if full_live_observation and cam in ("top", "wrist"):
+                jpeg = await bridge.get_frame(cam, denoise=denoise, strict_camera=True)
+            else:
+                jpeg = await bridge.get_frame(cam, denoise=denoise)
             out.append(Image(data=jpeg, format="jpeg"))
+            captured.add(cam)
         except Exception as exc:
             out.append(f"[camera {cam!r} unavailable: {exc}]")
+    if (full_live_observation and {"top", "wrist"} <= captured
+            and bridge.abort_source is None and _thinking_live_link_ready(bridge.link_status())):
+        _thinking_observed_bridge = bridge
     return out
 
 
@@ -464,10 +477,11 @@ async def move_to_home(max_step: int = DEFAULT_MAX_STEP, timeout_s: float = 30.0
 @_traced
 async def estop() -> dict:
     """Emergency stop: freeze every motor immediately at its current encoder reading (or cut torque if stale)."""
-    global _overlay_path
+    global _overlay_path, _thinking_observed_bridge
     _overlay_path = ()
     ## added by Abhi
     async with _estop_lock:
+        _thinking_observed_bridge = None
         _thinking.interrupt()
         owner = _motion_owner
         if owner is not None and owner is not asyncio.current_task():
@@ -882,17 +896,25 @@ def _start_thinking() -> str | None:
     return _thinking.start(_play_thinking_idle)
 
 
+def _thinking_live_link_ready(link: dict) -> bool:
+    age = link.get("rx_age_ms")
+    return link.get("socket_up") is True and link.get("resyncing") is False and age is not None and 0 <= age <= 5000
+
+
 async def _play_thinking_idle(stop: asyncio.Event):
     from .ik_mujoco import PlanningError
 
     bridge = await _get_bridge(warmup=False)
     live = isinstance(bridge, LiveStationBridge)
     mock = isinstance(bridge, MockStationBridge)
-    if not (live or mock) or (live and _unlocalized_obstacles):
+    if not (live or mock):
         return
 
     async def read_safe_state():
         if stop.is_set() or bridge.abort_source is not None:
+            return None
+        if live and (_thinking_observed_bridge is not bridge or not _obstacles
+                     or _unlocalized_obstacles or not _thinking_live_link_ready(bridge.link_status())):
             return None
         st = await bridge.get_state()
         if not st.torque_enabled or any(m.error_status for m in st.motors):
@@ -1128,8 +1150,9 @@ async def get_calib_status() -> dict:
 async def reload_config() -> dict:
     """Hot-reload calib/rig_calib.json and the Pink IK module without restarting the MCP server."""
     ## added by Abhi
-    global _main_control, _overlay_path
+    global _main_control, _overlay_path, _thinking_observed_bridge
     _overlay_path = ()
+    _thinking_observed_bridge = None
     cal_status = _calib.reload()
     _main_control = None  # Captured poses use the calibration active when their images were taken.
     _ik.reload()

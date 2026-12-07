@@ -48,9 +48,11 @@ With **Arm Motion** checked, the agent TUI allows small wrist-roll, wrist-pitch,
 and jaw movements during slow Jev or vision-model requests. It stops before
 dispatching the resulting plan or tool calls. Standalone MCP callers can set
 `animate=true` on `plan_command`; the default remains a dry run. Live thinking
-requires enabled torque, fresh calibrated telemetry, and open jaws. Thinking
-pauses for overhead scans; run the scanner and arm controller under the same OS
-account on the same host so they share the camera interlock.
+requires a successful `observe()` with both configured cameras, registered
+tabletop obstacles, enabled torque, fresh calibrated telemetry, and open jaws.
+Without that preflight, the backend still plans but the arm stays still.
+Thinking pauses for overhead scans; run the scanner and arm controller under
+the same OS account on the same host so they share the camera interlock.
 
 ## Frames, units and measured inputs
 
