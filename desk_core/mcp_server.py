@@ -843,7 +843,10 @@ async def plan_command(command: str) -> dict:
     async def _localize(query: str) -> dict:
         return await localize_3d(query=query, camera="top")
 
-    return await _plan_command(command, localize=_localize)
+    def can_unbury() -> bool:
+        return _supports_mock_unbury(_bridge if _bridge is not None else create_bridge())
+
+    return await _plan_command(command, localize=_localize, can_unbury=can_unbury)
 
 
 @mcp.tool()
@@ -1810,6 +1813,10 @@ async def _unbury_mock_transfer(bridge: MockStationBridge, scene: dict, name: st
     return destination
 
 
+def _supports_mock_unbury(bridge: StationBridge) -> bool:
+    return isinstance(bridge, MockStationBridge) and bridge.synthetic_top_projector() is not None
+
+
 @mcp.tool()
 @_traced
 @_motion_tool
@@ -1827,7 +1834,7 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     bridge = await _get_bridge(warmup=False)
     parked: list[str] = []
     result = {"ok": False, "executed": False, "target": target, "parked": parked}
-    if not isinstance(bridge, MockStationBridge) or bridge.synthetic_top_projector() is None:
+    if not _supports_mock_unbury(bridge):
         return {**result, "problems": ["Unbury and fetch requires a synthetic Station mock scene"]}
     label = target.strip().casefold()
     if not label:

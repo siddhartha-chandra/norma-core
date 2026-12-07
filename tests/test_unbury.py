@@ -8,6 +8,23 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from desk_core import mcp_server as srv
+from desk_core.station_bridge import MockStationBridge
+
+
+@pytest.mark.parametrize("mode", ["live", "mock_with_camera_override"])
+def test_keys_question_remains_non_motion_without_synthetic_mock(monkeypatch, mode):
+    if mode == "live":
+        monkeypatch.setattr(srv, "_bridge", None)
+        monkeypatch.setenv("STATION_HOST", "station.invalid")
+        monkeypatch.delenv("DESK_MOCK", raising=False)
+    else:
+        bridge = MockStationBridge()
+        bridge.set_frame_override("top", b"non-synthetic camera")
+        monkeypatch.setattr(srv, "_bridge", bridge)
+
+    assert asyncio.run(srv.plan_command("Where are my keys?")) == {"route": "no_motion"}
+
 
 @pytest.mark.parametrize("count", [0, 1, 2])
 def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
