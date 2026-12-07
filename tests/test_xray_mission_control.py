@@ -123,5 +123,6 @@ def test_xray_socket_allows_quick_restart_on_same_port():
     assert first is not None
     try:
         assert first.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)
+        assert srv._bind_xray_socket(first.getsockname()[1]) is None
     finally:
         first.close()

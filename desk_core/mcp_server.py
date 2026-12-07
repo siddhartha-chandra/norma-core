@@ -231,6 +231,7 @@ def _bind_xray_socket(port: int) -> socket.socket | None:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind(("127.0.0.1", port))
+        sock.listen()
     except OSError as exc:
         sock.close()
         _log.warning("X-Ray frame server not started on 127.0.0.1:%d (%s); Mission Control X-Ray will not show this process's plan", port, exc)
