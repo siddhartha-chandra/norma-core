@@ -117,3 +117,11 @@ def test_xray_endpoint_serves_only_a_held_scene_with_station_scope(dashboard_pro
     assert client.get(XRAY_PATH).status_code == 401
     assert client.get(XRAY_PATH, headers={"x-dashboard-token": "secret-token"}).status_code == 200
 
+
+def test_xray_socket_allows_quick_restart_on_same_port():
+    first = srv._bind_xray_socket(0)
+    assert first is not None
+    try:
+        assert first.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)
+    finally:
+        first.close()
