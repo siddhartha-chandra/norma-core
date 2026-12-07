@@ -29,7 +29,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import cv2
 import numpy as np
@@ -1577,6 +1577,25 @@ async def mock_scan_sightings() -> dict:
 
 @mcp.tool()
 @_traced
+async def mock_set_fist_bump_contact(contact: Literal["fist", "obstacle", "none"] = "fist") -> dict:
+    """Simulate servo load at the fist bump spot or from an unexpected obstacle before it."""
+    from .fist_bump import BUMP_SPOT, PUSH_DISTANCE_M
+
+    bridge = await _get_bridge(warmup=False)
+    if not isinstance(bridge, MockStationBridge):
+        return {"ok": False, "problems": ["Fist bump contact simulation requires Station mock"]}
+    x, y, z = BUMP_SPOT
+    if contact == "fist":
+        bridge.set_mock_load_contact(BUMP_SPOT, load=150)
+    elif contact == "obstacle":
+        bridge.set_mock_load_contact((x - PUSH_DISTANCE_M / 2, y, z), load=350)
+    else:
+        bridge.set_mock_load_contact(None)
+    return {"ok": True, "contact": contact}
+
+
+@mcp.tool()
+@_traced
 @_motion_tool
 async def mock_reset_scene() -> dict:
     """Reset the synthetic 3D tabletop scene in --mock mode."""
@@ -1722,6 +1741,16 @@ async def heading_out(execute: bool = False) -> dict:
     return {**result, "executed": True}
 
 
+def _mock_object_obstacle(bridge: MockStationBridge, name: str, obj: dict, table: float) -> SceneObstacle:
+    h = bridge._obj_height(name, obj)
+    cylinder = obj["shape"] in ("cylinder", "sphere")
+    return SceneObstacle(
+        name=name, x=obj["x"], y=obj["y"], z=table + obj["z"] + h / 2,
+        shape="cylinder" if cylinder else "box", height_m=h, radius_m=obj["radius_m"],
+        size_xyz=None if cylinder else (2 * obj["radius_m"], 2 * obj["radius_m"], h),
+    )
+
+
 async def _unbury_mock_transfer(bridge: MockStationBridge, scene: dict, name: str,
                                 candidates: list[tuple[float, float, float]]) -> tuple[float, float, float]:
     from .heading_out import MOCK_TCP_DROP_M, plan_transfer
@@ -1738,13 +1767,7 @@ async def _unbury_mock_transfer(bridge: MockStationBridge, scene: dict, name: st
             obstacles.pop(other, None)
             continue
         h = bridge._obj_height(other, obj)
-        size = (2 * obj["radius_m"], 2 * obj["radius_m"], h)
-        cylinder = obj["shape"] in ("cylinder", "sphere")
-        obstacles[other] = SceneObstacle(
-            name=other, x=obj["x"], y=obj["y"], z=table + obj["z"] + h / 2,
-            shape="cylinder" if cylinder else "box", height_m=h, radius_m=obj["radius_m"],
-            size_xyz=None if cylinder else size,
-        )
+        obstacles[other] = _mock_object_obstacle(bridge, other, obj, table)
         if (abs(obj["z"] + h - source["z"]) < 0.001 and
                 math.hypot(obj["x"] - source["x"], obj["y"] - source["y"]) < obj["radius_m"] + radius):
             supports.add(other)
@@ -1810,6 +1833,30 @@ async def _unbury_mock_transfer(bridge: MockStationBridge, scene: dict, name: st
     return destination
 
 
+async def _celebrate_mock_find(bridge: MockStationBridge) -> dict:
+    from .fist_bump import celebrate
+    from .ik_mujoco import PlanningError
+
+    scene = bridge.get_mock_scene_state()
+    registered = dict(_obstacles)
+    objects = scene["objects"]
+    table = _calib.z_table()
+    obstacles = {**registered, **{name: _mock_object_obstacle(bridge, name, obj, table)
+                                 for name, obj in objects.items()}}
+
+    def unchanged():
+        current = bridge.get_mock_scene_state()
+        return current["held_object"] is None and current["objects"] == objects and _obstacles == registered
+
+    def make_planner(state, fraction):
+        return _mujoco_planner(state, list(obstacles.values()), 0.6, fraction)
+
+    try:
+        return await celebrate(bridge, make_planner, _calib, _quantize_joints, unchanged)
+    except (PlanningError, RuntimeError) as exc:
+        return {"status": "stopped", "reason": str(exc)}
+
+
 @mcp.tool()
 @_traced
 @_motion_tool
@@ -1817,7 +1864,8 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     """Preview the next action or park up to two covers and fetch in synthetic Station mock.
 
     Record the exposed target and each cover as it is added using mock_scan_sightings.
-    With execute=True, collision-check each transfer and stop if the target remains hidden.
+    With execute=True, collision-check each transfer and attempt a fist bump after fetching.
+    Stop if the target remains hidden.
     """
     from .heading_out import STACK_CLEARANCE_M
     from .ik_mujoco import PlanningError
@@ -1896,7 +1944,8 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
             return {**result, "problems": [str(exc)]}
         result["executed"] = True
         if found is not None:
-            return {**result, "ok": True, "fetched": found, "destination": destination}
+            return {**result, "ok": True, "fetched": found, "destination": destination,
+                    "celebration": await _celebrate_mock_find(bridge)}
         parked.append(name)
 
 

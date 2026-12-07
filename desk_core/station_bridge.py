@@ -26,7 +26,7 @@ import struct
 import sys
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -146,6 +146,7 @@ class MotorState:
     range_min: int
     range_max: int
     error_status: int = 0
+    load: int | None = None  # Synthetic load units in mock; not populated by the live bridge.
 
     def to_norm(self) -> float:
         span = self.range_max - self.range_min
@@ -241,6 +242,7 @@ class MockStationBridge:
 
     def reset_mock_scene(self) -> dict[str, Any]:
         self._ee_pos = [0.28, 0.0, 0.25]
+        self.set_mock_load_contact(None)
         self._held_object = None
         self._held_riders = []
         if self._hive_seed is not None:
@@ -369,7 +371,16 @@ class MockStationBridge:
         log.info("MockStationBridge connected (%d-DOF offline desk mode)", self.num_joints)
 
     async def get_state(self) -> RobotState:
-        return RobotState("MOCK-BUS-0001", [self._motors[i] for i in sorted(self._motors)], self._torque_on)
+        contact = self._load_contact
+        load = self._contact_load if contact is not None and math.dist(contact, self._ee_pos) <= 0.003 else 0
+        return RobotState("MOCK-BUS-0001", [
+            replace(self._motors[i], load=load if i == 2 else 0) for i in sorted(self._motors)
+        ], self._torque_on)
+
+    def set_mock_load_contact(self, point: tuple[float, float, float] | None, load: int = 0) -> None:
+        """Simulate an unmodeled contact at a table-relative TCP point."""
+        self._load_contact = point
+        self._contact_load = load
 
     async def list_cameras(self) -> list[str]:
         return ["mock-top", "mock-wrist"]
