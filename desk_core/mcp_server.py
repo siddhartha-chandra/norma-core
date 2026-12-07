@@ -979,11 +979,19 @@ async def _play_thinking_idle(stop: asyncio.Event):
                                 except PreflightWriteUncertain:
                                     await bridge.abort()
                                     return
+                                try:
+                                    settled = applied == target and await bridge.wait_settle(target, tol_ticks=4, timeout_s=0.35)
+                                except RuntimeError:
+                                    settled = False
+                                if not settled:
+                                    if bridge.abort_source is None:
+                                        await bridge.abort()
+                                    return
                             else:
                                 applied = await bridge.send_joint_targets(target, max_step=max_step)
+                                if applied != target:
+                                    return
                                 bridge.set_mock_ee_pose(*(mock_xyz + planner.flange_pose(q_goal)[0] - start_xyz))
-                        if applied != target or (live and not await bridge.wait_settle(target, tol_ticks=4, timeout_s=0.35)):
-                            return
                         sample += 1
             if await thinking_idle.paused(stop, thinking_idle.PERIOD_S):
                 return

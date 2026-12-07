@@ -116,6 +116,6 @@ class ThinkingIdle:
 
     async def stop(self, lease: str | None = None):
         self.interrupt(lease)
-        # Drain at most the submitted step instead of cancelling a Station write.
+        # Let the last submitted step settle or abort before handing over control.
         async with self.write_lock:
             pass

@@ -10,7 +10,7 @@ import pytest
 from desk_core import mcp_server as server, thinking_idle
 from desk_core.ik_mujoco import MuJoCoPlanner, PlanningError
 from desk_core.llm_plugins import AgentStepResponse, AgentToolCall, run_agent_command
-from desk_core.station_bridge import LiveStationBridge
+from desk_core.station_bridge import EStopLatched, LiveStationBridge
 
 
 @pytest.fixture
@@ -87,6 +87,60 @@ def test_live_thinking_needs_a_healthy_observation_and_registered_workspace(live
         await server.update_scene_obstacle("mug", 0.55, -0.4)
         await asyncio.wait_for(server._play_thinking_idle(stop), 5)
         targets.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("settles", [True, False])
+def test_live_motion_handoff_waits_for_idle_settle_or_abort(live_idle_rig, monkeypatch, settles):
+    bridge, state = live_idle_rig
+
+    async def run():
+        await server.observe()
+        await server.update_scene_obstacle("tray", 0.55, 0.4)
+        settling, finish_settle, aborting, finish_abort = (asyncio.Event() for _ in range(4))
+        calls = []
+
+        async def send(targets, **kwargs):
+            if bridge.abort_source is not None:
+                raise EStopLatched("idle stalled")
+            calls.append(("sent", targets))
+            return targets
+
+        async def wait_settle(targets, **kwargs):
+            settling.set()
+            await finish_settle.wait()
+            return settles
+
+        async def abort():
+            aborting.set()
+            await finish_abort.wait()
+            bridge._abort_source = "manual"
+            calls.append(("aborted", {}))
+
+        monkeypatch.setattr(bridge, "send_joint_targets", send)
+        monkeypatch.setattr(bridge, "wait_settle", wait_settle)
+        monkeypatch.setattr(bridge, "abort", abort)
+        tick = state.motors[6].position + 2
+        monkeypatch.setattr(thinking_idle, "gesture", lambda *_: (7, tick))
+        await server.set_thinking_idle(True)
+        await asyncio.wait_for(settling.wait(), 5)
+        trajectory = asyncio.create_task(server.move_joints({"1": 2030}, wait=False))
+        await asyncio.sleep(0)
+        assert not trajectory.done()
+        assert calls == [("sent", {7: tick})]
+        finish_settle.set()
+
+        if settles:
+            assert (await trajectory)["applied"] == {1: 2030}
+            assert calls == [("sent", {7: tick}), ("sent", {1: 2030})]
+        else:
+            await asyncio.wait_for(aborting.wait(), 1)
+            assert not trajectory.done()
+            finish_abort.set()
+            with pytest.raises(EStopLatched, match="idle stalled"):
+                await trajectory
+            assert calls == [("sent", {7: tick}), ("aborted", {})]
 
     asyncio.run(run())
 
