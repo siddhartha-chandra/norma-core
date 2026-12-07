@@ -196,7 +196,7 @@ class StationBridge(Protocol):
 class MockStationBridge:
     """Zero-hardware tabletop simulation for parallel team development and offline tests."""
 
-    def __init__(self, num_joints: int | None = None):
+    def __init__(self, num_joints: int | None = None, *, use_env_scene: bool = True):
         if num_joints is None:
             num_joints = int(os.environ.get("ROBOT_NUM_MOTORS", "8"))
         self.num_joints = num_joints
@@ -220,9 +220,9 @@ class MockStationBridge:
         self._held_object: str | None = None
         self._held_riders: list[str] = []
         self._scene_objects: dict[str, dict[str, Any]] = {}
-        seed = os.environ.get("DESK_MOCK_HIVE_SEED")
+        seed = os.environ.get("DESK_MOCK_HIVE_SEED") if use_env_scene else None
         self._hive_seed = int(seed) if seed else None
-        self._heading_out_scene = os.environ.get("DESK_MOCK_HEADING_OUT") == "1"
+        self._heading_out_scene = use_env_scene and os.environ.get("DESK_MOCK_HEADING_OUT") == "1"
         self.reset_mock_scene()
 
     def seed_mock_hive(self, seed: int) -> None:
