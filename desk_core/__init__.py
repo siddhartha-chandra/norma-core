@@ -14,6 +14,11 @@ if os.environ.get("DESK_NO_DOTENV") != "1":
             DOTENV_KEYS.add(_k)
 
 from .homography import HomographyFit, fit_plane_homography, reanchor_plane
+from .reliability_stress import (
+    check_frame_lighting,
+    run_morning_reanchor_check,
+    run_reliability_stress_test,
+)
 from .station_bridge import (
     LiveStationBridge,
     MockStationBridge,
@@ -33,4 +38,7 @@ __all__ = [
     "HomographyFit",
     "fit_plane_homography",
     "reanchor_plane",
+    "check_frame_lighting",
+    "run_morning_reanchor_check",
+    "run_reliability_stress_test",
 ]
