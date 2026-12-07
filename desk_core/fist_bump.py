@@ -10,7 +10,7 @@ import numpy as np
 from .calib_store import CalibrationStore
 from .heading_out import MOCK_TCP_DROP_M
 from .ik_mujoco import MuJoCoPlanner, PlanningError
-from .station_bridge import DEFAULT_MAX_STEP, MockStationBridge, MotorState, RobotState
+from .station_bridge import DEFAULT_MAX_STEP, GRIPPER_OPEN_TOL_TICKS, MockStationBridge, MotorState, RobotState
 
 BUMP_SPOT = (0.15, 0.18, 0.16)  # Synthetic TCP: base-frame XY, Z above the table.
 PUSH_DISTANCE_M = 0.02
@@ -62,9 +62,10 @@ async def celebrate(
         expected.update(command)
 
     def preflight():
-        if gripper.position != open_ticks:
+        if abs(gripper.position - open_ticks) > GRIPPER_OPEN_TOL_TICKS:
             raise PlanningError("Fist bump must start with an open gripper")
-        opened = make_planner(initial, 1.0)
+        open_fraction = gripper.to_norm()
+        opened = make_planner(initial, open_fraction)
         closed = make_planner(initial, 0.0)
         start = np.asarray(calib.ticks_to_rad(motors))
         offset = np.array([0.0, 0.0, calib.z_table() + MOCK_TCP_DROP_M])
@@ -83,7 +84,7 @@ async def celebrate(
         # Check the jaw sweep at staging and at every waypoint where the contact can open it.
         jaw_poses = [push[0], *(q for q in push[1:] if math.dist(closed.flange_pose(q)[0], spot) <= BUMP_RADIUS_M)]
         for fraction in (0.25, 0.5, 0.75, 1.0):
-            jaw_model = opened if fraction == 1 else make_planner(initial, fraction)
+            jaw_model = opened if fraction == open_fraction else make_planner(initial, fraction)
             for q in jaw_poses:
                 jaw_model.validate_segment(q, q)
         if math.dist(closed.flange_pose(push[-1])[0], spot) > BUMP_RADIUS_M:

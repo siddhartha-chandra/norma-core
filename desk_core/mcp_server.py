@@ -45,8 +45,9 @@ from .interfaces import SceneObstacle
 from .robo_jev import ReflexMonitor, RoboJevGatekeeper, check_reflex_and_abort, guarded_recover
 from .runlog import RunLogger
 from .sightings import SightingsStore
-from .station_bridge import (DEFAULT_MAX_STEP, MAX_ANGLE_STEP, REPO_ROOT, LiveStationBridge, MockStationBridge,
-                             PreflightWriteUncertain, RobotState, StationBridge, create_bridge)
+from .station_bridge import (DEFAULT_MAX_STEP, GRIPPER_OPEN_TOL_TICKS, MAX_ANGLE_STEP, REPO_ROOT,
+                             LiveStationBridge, MockStationBridge, PreflightWriteUncertain, RobotState,
+                             StationBridge, create_bridge)
 from .tts import SpeakerTTS
 from .command_planner import plan_command as _plan_command
 from .vision_3d import localize_frame_3d, localize_object_3d
@@ -313,7 +314,6 @@ async def grasp(close_ticks: int | None = None) -> dict:
 
 ### 7 and 8. Open the gripper before the pick and during placement
 # Existing MCP tool
-GRIPPER_OPEN_TOL_TICKS = 25
 SWEEP_HOVER_M = 0.04
 
 

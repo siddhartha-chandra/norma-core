@@ -4,6 +4,7 @@ import pytest
 
 from desk_core import fist_bump, mcp_server as srv
 from desk_core.fist_bump import LOAD_LIMIT, LOAD_SPIKE, load_limit_reached
+from desk_core.heading_out import STACK_CLEARANCE_M
 from desk_core.interfaces import SceneObstacle
 from desk_core.station_bridge import MockStationBridge
 
@@ -39,3 +40,33 @@ def test_celebration_keeps_registered_and_mock_geometry_with_the_same_name(monke
     monkeypatch.setattr(srv, "_mujoco_planner", make_planner)
     monkeypatch.setattr(fist_bump, "celebrate", preflight)
     assert asyncio.run(srv._celebrate_mock_find(bridge)) == {"status": "preflighted"}
+
+
+@pytest.mark.parametrize(("short_of_open", "expected"), [(25, "bumped"), (26, "stopped")])
+def test_celebration_respects_gripper_open_tolerance(monkeypatch, short_of_open, expected):
+    monkeypatch.setenv("DESK_MOCK_HEADING_OUT", "1")
+    monkeypatch.delenv("DESK_MOCK_HIVE_SEED", raising=False)
+    bridge = MockStationBridge()
+    monkeypatch.setattr(srv, "_bridge", bridge)
+    monkeypatch.setattr(srv, "_obstacles", {})
+
+    async def run():
+        scene = bridge.get_mock_scene_state()
+        tray = scene["objects"]["departure_tray"]
+        z = tray["z"] + bridge._obj_height("departure_tray", tray) + STACK_CLEARANCE_M
+        await srv._unbury_mock_transfer(bridge, scene, "keys", [(tray["x"], tray["y"], z)])
+        gripper = (await bridge.get_state()).motors[-1]
+        await bridge.send_joint_targets({gripper.id: gripper.range_max - short_of_open})
+        start = (await bridge.get_state()).positions()
+        await srv.mock_set_fist_bump_contact("fist")
+
+        celebration = await srv._celebrate_mock_find(bridge)
+        assert celebration["status"] == expected, celebration
+        state = await bridge.get_state()
+        if expected == "bumped":
+            assert state.positions()[gripper.id] == gripper.range_max
+        else:
+            assert celebration["reason"] == "Fist bump must start with an open gripper"
+            assert state.positions() == start
+
+    asyncio.run(run())
