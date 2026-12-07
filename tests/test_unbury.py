@@ -26,8 +26,8 @@ def test_keys_question_remains_non_motion_without_synthetic_mock(monkeypatch, mo
     assert asyncio.run(srv.plan_command("Where are my keys?")) == {"route": "no_motion"}
 
 
-@pytest.mark.parametrize("count", [0, 1, 2])
-def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
+@pytest.mark.parametrize("count,x_offset", [(0, 0), (1, 0), (2, 0), (1, -0.03)])
+def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_offset):
     env = {
         **os.environ,
         "DESK_MOCK": "1",
@@ -56,7 +56,7 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count):
         remembered = await call(session, "last_seen", label="keys")
         covers = ["wallet", "mobile_phone"][:count]
         for i, cover in enumerate(covers):
-            await call(session, "mock_add_object", name=cover, shape=cover, x=keys["x"], y=keys["y"],
+            await call(session, "mock_add_object", name=cover, shape=cover, x=keys["x"] + x_offset, y=keys["y"],
                        z=0.045 + i * 0.025, radius_m=0.024)
             before = await call(session, "mock_scene_state")
             missing = await call(session, "unbury_and_fetch", execute=True)

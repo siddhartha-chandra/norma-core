@@ -1866,7 +1866,9 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
                 remembered = last[0]
                 history = await store.list_sightings()
                 continue
-            cover = select_cover(remembered, history, visible, _calib.z_table())
+            target_radius = next((obj["radius_m"] for name, obj in scene["objects"].items()
+                                  if name.casefold() == label), 0.0)
+            cover = select_cover(remembered, history, visible, _calib.z_table(), target_radius)
             if cover is None:
                 return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}
             name = cover
