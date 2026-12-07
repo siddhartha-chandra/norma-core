@@ -86,6 +86,7 @@ EXECUTE_GATED_TOOLS = {
     "master_pick_place",
     "hive_sort",
     "heading_out",
+    "unbury_and_fetch",
     "sweep_aside",
 }
 

@@ -1559,6 +1559,25 @@ async def mock_scene_state() -> dict:
 @mcp.tool()
 @_traced
 @_motion_tool
+async def mock_scan_sightings() -> dict:
+    """Record visible objects from the synthetic overhead view into desk memory."""
+    bridge = await _get_bridge(warmup=False)
+    if not isinstance(bridge, MockStationBridge) or bridge.synthetic_top_projector() is None:
+        return {"ok": False, "problems": ["Requires a synthetic Station mock overhead view"]}
+    await bridge.get_frame("top")
+    visible = bridge.get_mock_visible_objects()
+    frame_ref = bridge.last_frame_ref("top")
+    seen_at = time.time()
+    store = _get_sightings_store()
+    for name, obj in visible.items():
+        await store.record(name, obj["x"], obj["y"], z=_calib.z_table() + obj["z"],
+                           camera="top", frame_ref=frame_ref, time_s=seen_at)
+    return {"ok": True, "visible": sorted(visible), "frame_ref": frame_ref}
+
+
+@mcp.tool()
+@_traced
+@_motion_tool
 async def mock_reset_scene() -> dict:
     """Reset the synthetic 3D tabletop scene in --mock mode."""
     bridge = await _get_bridge()
@@ -1701,6 +1720,184 @@ async def heading_out(execute: bool = False) -> dict:
         _overlay_path = ()
         return {**result, "ok": False, "problems": [str(exc)], "hold": await bridge.abort()}
     return {**result, "executed": True}
+
+
+async def _unbury_mock_transfer(bridge: MockStationBridge, scene: dict, name: str,
+                                candidates: list[tuple[float, float, float]]) -> tuple[float, float, float]:
+    from .heading_out import MOCK_TCP_DROP_M, plan_transfer
+    from .ik_mujoco import PlanningError
+
+    table = _calib.z_table()
+    source = scene["objects"][name]
+    height = bridge._obj_height(name, source)
+    radius = source["radius_m"]
+    obstacles = dict(_obstacles)
+    supports = set()
+    for other, obj in scene["objects"].items():
+        if other == name:
+            obstacles.pop(other, None)
+            continue
+        h = bridge._obj_height(other, obj)
+        size = (2 * obj["radius_m"], 2 * obj["radius_m"], h)
+        cylinder = obj["shape"] in ("cylinder", "sphere")
+        obstacles[other] = SceneObstacle(
+            name=other, x=obj["x"], y=obj["y"], z=table + obj["z"] + h / 2,
+            shape="cylinder" if cylinder else "box", height_m=h, radius_m=obj["radius_m"],
+            size_xyz=None if cylinder else size,
+        )
+        if (abs(obj["z"] + h - source["z"]) < 0.001 and
+                math.hypot(obj["x"] - source["x"], obj["y"] - source["y"]) < obj["radius_m"] + radius):
+            supports.add(other)
+
+    initial = await bridge.get_state()
+    ticks = initial.positions()
+    motors = [replace(motor) for motor in initial.motors]
+    registered = dict(_obstacles)
+
+    def plan_to(planner, destination):
+        transfer = plan_transfer(
+            planner, _calib.ticks_to_rad(motors), (source["x"], source["y"], table + source["z"]),
+            (destination[0], destination[1], table + destination[2]), radius, height,
+            list(obstacles.values()), lambda q: _quantize_joints(q, motors), table,
+            source_supports=frozenset(supports), destination_name="the requested drop point",
+        )
+        plans = []
+        for path in (transfer.approach, transfer.carry):
+            commands = [_calib.rad_to_ticks(q.tolist(), motors) for q in path]
+            if any(abs(b[mid] - tick) > DEFAULT_MAX_STEP for a, b in zip(commands, commands[1:])
+                   for mid, tick in a.items()):
+                raise PlanningError("Preflight path exceeds Station's per-command step limit")
+            plans.append(list(zip(commands[1:], [planner.flange_pose(q)[0] for q in path[1:]])))
+        return plans
+
+    def preflight():
+        planner = _mujoco_planner(replace(initial, motors=motors), list(obstacles.values()), 0.6)
+        failure = None
+        for destination in candidates:
+            try:
+                return destination, plan_to(planner, destination)
+            except PlanningError as exc:
+                failure = exc
+        raise PlanningError(f"No reachable drop point for {name}: {failure}")
+
+    destination, (approach, carry) = await asyncio.to_thread(preflight)
+    if (bridge.get_mock_scene_state() != scene or (await bridge.get_state()).positions() != ticks
+            or _obstacles != registered):
+        raise PlanningError("Mock pose or scene changed during preflight")
+
+    async def move(path):
+        for command, (x, y, z) in path:
+            if _obstacles != registered or await bridge.send_joint_targets(command, max_step=DEFAULT_MAX_STEP) != command:
+                raise PlanningError("Station or the registered obstacles changed during transfer")
+            bridge.set_mock_ee_pose(x, y, z - MOCK_TCP_DROP_M - table)
+            await asyncio.sleep(0)
+
+    try:
+        if not (await release()).get("released"):
+            raise PlanningError("Could not open the mock gripper")
+        await move(approach)
+        if (await grasp()).get("held_object") != name:
+            raise PlanningError(f"Mock gripper did not grasp {name}")
+        await move(carry)
+        if (await release()).get("released_object") != name:
+            raise PlanningError(f"Mock gripper did not release {name}")
+        placed = bridge.get_mock_scene_state()["objects"][name]
+        if math.dist([placed[axis] for axis in ("x", "y", "z")], destination) > 0.002:
+            raise PlanningError(f"{name} did not land at the requested drop point")
+    except (PlanningError, RuntimeError):
+        await bridge.abort()
+        raise
+    return destination
+
+
+@mcp.tool()
+@_traced
+@_motion_tool
+async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
+    """Preview the next action or park up to two covers and fetch in synthetic Station mock.
+
+    Record the exposed target and each cover as it is added using mock_scan_sightings.
+    With execute=True, collision-check each transfer and stop if the target remains hidden.
+    """
+    from .heading_out import STACK_CLEARANCE_M
+    from .ik_mujoco import PlanningError
+    from .unbury import MAX_COVERS, select_cover
+
+    global _overlay_path
+    bridge = await _get_bridge(warmup=False)
+    parked: list[str] = []
+    result = {"ok": False, "executed": False, "target": target, "parked": parked}
+    if not isinstance(bridge, MockStationBridge) or bridge.synthetic_top_projector() is None:
+        return {**result, "problems": ["Unbury and fetch requires a synthetic Station mock scene"]}
+    label = target.strip().casefold()
+    if not label:
+        return {**result, "problems": ["Target must be non-empty"]}
+    if bridge.get_mock_scene_state()["held_object"] is not None or bridge.abort_source is not None:
+        return {**result, "problems": ["Need an empty gripper and an active mock arm"]}
+    if _unlocalized_obstacles:
+        return {**result, "problems": [f"Obstacle positions unknown: {', '.join(sorted(_unlocalized_obstacles))}"]}
+    if execute:
+        _overlay_path = ()
+
+    remembered = None
+    history = []
+    anchor = None
+    while True:
+        scene = bridge.get_mock_scene_state()
+        visible = bridge.get_mock_visible_objects()
+        found = next((name for name in visible if name.casefold() == label), None)
+        if found is not None:
+            name = found
+        else:
+            if len(parked) == MAX_COVERS:
+                return {**result, "problems": [f"Target is still hidden after parking {MAX_COVERS} items"]}
+            if remembered is None:
+                store = _get_sightings_store()
+                last = await store.list_sightings(limit=1, label=label)
+                if not last:
+                    return {**result, "problems": ["No last sighting for the hidden target"]}
+                remembered = last[0]
+                history = await store.list_sightings()
+                continue
+            cover = select_cover(remembered, history, visible, _calib.z_table())
+            if cover is None:
+                return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}
+            name = cover
+
+        obj = visible[name]
+        if anchor is None:
+            anchor = (remembered.x, remembered.y) if remembered else (obj["x"], obj["y"])
+        x, y = anchor
+        tray = scene["objects"].get("departure_tray") if found is not None else None
+        if tray is not None:
+            z = tray["z"] + bridge._obj_height("departure_tray", tray) + STACK_CLEARANCE_M
+            candidates = [(tray["x"], tray["y"], z)]
+        else:
+            offsets = ((0, -0.07), (-0.06, -0.05), (0.06, -0.05), (0, 0.09), (-0.09, 0.09), (0.09, 0.09))
+            candidates = [(x + dx, y + dy, 0.0) for dx, dy in offsets]
+        clear = [
+            point for point in candidates
+            if all(
+                math.hypot(point[0] - other["x"], point[1] - other["y"])
+                > obj["radius_m"] + other["radius_m"] + STACK_CLEARANCE_M
+                for key, other in scene["objects"].items()
+                if tray is None or key != "departure_tray"
+            )
+        ]
+        if not clear:
+            return {**result, "problems": ["No clear drop point"]}
+        if not execute:
+            return {**result, "ok": True, "next": {"action": "fetch" if found else "park", "object": name,
+                                                   "candidate_destinations": clear}}
+
+        try:
+            destination = await _unbury_mock_transfer(bridge, scene, name, clear)
+        except (PlanningError, RuntimeError) as exc:
+            return {**result, "problems": [str(exc)]}
+        result["executed"] = True
+        if found is not None:
+            return {**result, "ok": True, "fetched": found, "destination": destination}
+        parked.append(name)
 
 
 @mcp.tool()
@@ -2340,6 +2537,7 @@ _SEQ_TOOLS = {
     "place_at": place_at,
     "pick_pixel": pick_pixel,
     "heading_out": heading_out,
+    "unbury_and_fetch": unbury_and_fetch,
     "sweep_aside": sweep_aside,
     "hive_sort": hive_sort,
     ## added by Abhi

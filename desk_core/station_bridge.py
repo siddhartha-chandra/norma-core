@@ -358,6 +358,13 @@ class MockStationBridge:
             "objects": {k: dict(v) for k, v in self._scene_objects.items()},
         }
 
+    def get_mock_visible_objects(self) -> dict[str, Any]:
+        """Synthetic overhead detections; stacked lower items and held objects are hidden."""
+        return {
+            name: dict(obj) for name, obj in self._scene_objects.items()
+            if name != self._held_object and not self.get_mock_riders(name)
+        }
+
     async def connect(self, *, warmup: bool = True) -> None:
         log.info("MockStationBridge connected (%d-DOF offline desk mode)", self.num_joints)
 
