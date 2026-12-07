@@ -1851,8 +1851,11 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     anchor = None
     while True:
         scene = bridge.get_mock_scene_state()
+        target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
+        if target_name is None:
+            return {**result, "problems": ["Target is not present in the mock scene"]}
         visible = bridge.get_mock_visible_objects()
-        found = next((name for name in visible if name.casefold() == label), None)
+        found = target_name if target_name in visible else None
         if found is not None:
             name = found
         else:
@@ -1866,12 +1869,11 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
                 remembered = last[0]
                 history = await store.list_sightings()
                 continue
-            target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
-            target_obj = scene["objects"].get(target_name)
+            target_obj = scene["objects"][target_name]
             cover = select_cover(
                 remembered, history, visible, _calib.z_table(),
-                target_radius_m=target_obj["radius_m"] if target_obj is not None else 0.0,
-                target_height_m=bridge._obj_height(target_name, target_obj) if target_obj is not None else 0.0,
+                target_radius_m=target_obj["radius_m"],
+                target_height_m=bridge._obj_height(target_name, target_obj),
             )
             if cover is None:
                 return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}

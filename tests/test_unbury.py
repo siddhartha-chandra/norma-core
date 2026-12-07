@@ -35,6 +35,7 @@ def heading_out_mock(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "_bridge", bridge)
     monkeypatch.setattr(srv, "_obstacles", {})
     monkeypatch.setattr(srv, "_unlocalized_obstacles", set())
+    monkeypatch.setattr(srv, "_overlay_path", ())
     monkeypatch.setattr(srv, "_sightings", SightingsStore(db_path=tmp_path / "sightings.db", normfs_enabled=False))
     return bridge
 
@@ -74,6 +75,29 @@ def test_preview_recognizes_cover_exactly_at_mock_height_cutoff(monkeypatch, hea
 
         preview = await srv.unbury_and_fetch()
         assert preview["ok"] and preview["next"]["object"] == "wallet", preview
+
+    asyncio.run(run())
+
+
+def test_removed_target_does_not_trigger_parking_even_with_matching_history(heading_out_mock):
+    bridge = heading_out_mock
+
+    async def run():
+        bridge.add_mock_object("wallet", -0.09, 0.11, shape="wallet")
+        await srv.mock_scan_sightings()
+        assert (await srv.last_seen("wallet"))["found"]
+        await srv.mock_reset_scene()
+        bridge.add_mock_object("phone", -0.09, 0.11, 0.01, shape="mobile_phone")
+        assert "phone" in (await srv.mock_scan_sightings())["visible"]
+        assert (await srv.last_seen("wallet"))["time"] < (await srv.last_seen("phone"))["time"]
+        scene = bridge.get_mock_scene_state()
+        ticks = (await bridge.get_state()).positions()
+        for execute in (False, True):
+            report = await srv.unbury_and_fetch(target="wallet", execute=execute)
+            assert not report["ok"] and not report["executed"]
+            assert report["problems"] == ["Target is not present in the mock scene"]
+        assert bridge.get_mock_scene_state() == scene
+        assert (await bridge.get_state()).positions() == ticks
 
     asyncio.run(run())
 
