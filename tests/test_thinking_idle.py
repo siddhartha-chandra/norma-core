@@ -103,25 +103,26 @@ def test_live_thinking_needs_a_healthy_observation_and_registered_workspace(live
 
 
 @pytest.mark.parametrize("cached_view", ["top", "wrist"])
-@pytest.mark.parametrize("cached_age", [0, 6])
-def test_live_thinking_preflight_checks_cached_frame_age(live_idle_rig, monkeypatch, cached_view, cached_age):
+@pytest.mark.parametrize("fetch_fails", [False, True])
+def test_live_thinking_preflight_rejects_recent_cached_frame(live_idle_rig, monkeypatch, cached_view, fetch_fails):
     bridge, _ = live_idle_rig
-    stale_key = bridge._cam_map[cached_view]
+    cached_key = bridge._cam_map[cached_view]
     fetch = bridge._fetch_tail_frames
 
     async def fetch_with_cached_camera(qid, **kwargs):
-        if qid == stale_key:
+        if qid == cached_key:
+            if fetch_fails:
+                raise RuntimeError("camera read failed")
             return [(qid, b"cached jpeg", 1, b"cached")]
         return await fetch(qid, **kwargs)
 
     async def run():
-        bridge._record_frame_receipt(stale_key, b"cached jpeg", 1, b"cached")
-        bridge.frame_received_at[stale_key] -= cached_age
-        received_at = bridge.frame_received_at[stale_key]
+        bridge._record_frame_receipt(cached_key, b"cached jpeg", 1, b"cached")
+        received_at = bridge.frame_received_at[cached_key]
         monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_with_cached_camera)
         assert len(await server.observe()) == 3
-        assert bridge.frame_received_at[stale_key] == received_at
-        assert server._thinking_observed_bridge is (bridge if cached_age == 0 else None)
+        assert bridge.frame_received_at[cached_key] == received_at
+        assert server._thinking_observed_bridge is None
 
     asyncio.run(run())
 
