@@ -1,10 +1,27 @@
 """Project the collision scene and a preflighted flange path into the top camera."""
+import os
 from itertools import product
 
 import cv2
 import numpy as np
 
 from .interfaces import SceneObstacle
+
+DEFAULT_XRAY_PORT = 8766
+XRAY_PATH = "/xray/top.jpg"
+STATION_SCOPE_HEADER = "X-Desk-Station"
+
+
+def xray_port() -> int | None:
+    """Loopback port where the MCP process serves its X-Ray frame; DESK_XRAY_PORT=0 turns it off."""
+    raw = os.environ.get("DESK_XRAY_PORT", "").strip()
+    if not raw:
+        return DEFAULT_XRAY_PORT
+    try:
+        port = int(raw)
+    except ValueError:
+        return None
+    return port if 0 < port < 65536 else None
 
 
 def obstacle_edges(obstacle: SceneObstacle):

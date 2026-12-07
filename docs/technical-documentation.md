@@ -178,6 +178,14 @@ mock transfer. Set `show_overlay=True` on `get_frame(camera="top")` to draw the 
 volumes and the last certified green flange path on the JPEG. The Mission Control dashboard has
 the same X-Ray toggle. The raw feed, vision input, and wrist camera are unchanged.
 
+The MCP server process owns the obstacle registry and the planned path, so it also serves its
+annotated top frame on loopback at `http://127.0.0.1:8766/xray/top.jpg` (`DESK_XRAY_PORT` changes
+the port, `0` turns it off). With X-Ray on, Mission Control asks that process for the frame and
+shows it only when both processes target the same Station (mock, or the same host, port and bus
+serial); otherwise it shows the plain feed. The frame server stops when the MCP process exits, so
+a stale path is never shown. If two MCP processes run at once, only the first one to bind the port
+serves X-Ray.
+
 On a calibrated physical rig, the overhead wireframes use camera detections and the green
 path comes from a successful unloaded `plan_and_move` preflight. Heading Out does not
 execute on hardware: its simulated grasp offset and payload are not a calibrated live grasp.
