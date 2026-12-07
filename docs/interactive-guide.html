@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NormaCore / DESK-CORE — Interactive Repository Guide</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2d3646;
+    --text:#d7dee8; --dim:#8b98a9; --accent:#4cc2ff; --green:#3fb950;
+    --yellow:#d29922; --red:#f85149; --cyan:#39c5cf; --purple:#bc8cff;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.86em;background:#21283a;padding:1px 5px;border-radius:4px;color:#a8d1ff}
+  /* layout */
+  #layout{display:flex;min-height:100vh}
+  nav{width:250px;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--panel);border-right:1px solid var(--border);padding:18px 0}
+  nav .brand{padding:0 18px 12px;font-weight:700;font-size:16px;color:#fff}
+  nav .brand small{display:block;color:var(--dim);font-weight:400;font-size:11px;margin-top:2px}
+  nav a{display:block;padding:6px 18px;color:var(--dim);font-size:13.5px;border-left:3px solid transparent}
+  nav a:hover{color:var(--text);text-decoration:none;background:#1a2130}
+  nav a.active{color:var(--accent);border-left-color:var(--accent);background:#1a2130}
+  nav .navgroup{padding:12px 18px 4px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5b6779}
+  main{flex:1;min-width:0;padding:34px 44px 90px;max-width:1080px}
+  section{margin-bottom:56px;scroll-margin-top:20px}
+  h1{font-size:27px;color:#fff;margin:0 0 6px}
+  h2{font-size:21px;color:#fff;border-bottom:1px solid var(--border);padding-bottom:8px;margin:0 0 16px}
+  h3{font-size:16.5px;color:var(--accent);margin:26px 0 8px}
+  h4{font-size:14.5px;color:#fff;margin:18px 0 6px}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  .sub{color:var(--dim);font-size:14px}
+  /* badges & cards */
+  .badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:2px 8px;border-radius:10px;vertical-align:middle}
+  .b-green{background:#12351c;color:var(--green)} .b-yellow{background:#3a2c0a;color:var(--yellow)}
+  .b-red{background:#3d1512;color:var(--red)} .b-cyan{background:#0e3236;color:var(--cyan)}
+  .b-purple{background:#2b1f3d;color:var(--purple)} .b-dim{background:#232b3a;color:var(--dim)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin:10px 0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+  .grid .card{margin:0}
+  .card h4{margin:0 0 6px}
+  .card .path{font-family:var(--mono);font-size:11.5px;color:var(--purple);word-break:break-all}
+  .card p{font-size:13.5px;color:var(--text);margin:6px 0}
+  .card .try{font-size:12px;color:var(--dim)}
+  /* commands */
+  .cmd{position:relative;background:#0a0e14;border:1px solid var(--border);border-radius:8px;padding:11px 44px 11px 14px;font-family:var(--mono);font-size:12.8px;color:#9fd0a8;overflow-x:auto;white-space:pre;margin:8px 0;line-height:1.55}
+  .cmd .copy{position:absolute;top:7px;right:7px;background:#21283a;border:1px solid var(--border);color:var(--dim);border-radius:6px;font-size:11px;padding:3px 9px;cursor:pointer;font-family:inherit}
+  .cmd .copy:hover{color:var(--accent);border-color:var(--accent)}
+  .cmd .cmt{color:#5b6779}
+  /* tables */
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+  th{background:var(--panel2);color:#fff;text-align:left;padding:8px 10px;border:1px solid var(--border);font-size:12.5px}
+  td{padding:7px 10px;border:1px solid var(--border);vertical-align:top}
+  tr:nth-child(even) td{background:#121722}
+  td code{white-space:nowrap}
+  /* callouts */
+  .note,.warn,.danger,.ok{border-radius:8px;padding:11px 14px;margin:12px 0;font-size:13.8px;border:1px solid}
+  .note{background:#10202e;border-color:#1f4560;color:#bfe3ff}
+  .warn{background:#2b220c;border-color:#5c470f;color:#f0d48a}
+  .danger{background:#2d1210;border-color:#6e231d;color:#ffb3ad}
+  .ok{background:#0f2416;border-color:#1f5c2d;color:#a7e8b4}
+  /* tabs */
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+  .tabs button{background:var(--panel2);border:1px solid var(--border);color:var(--dim);padding:7px 15px;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit}
+  .tabs button.active{background:#123047;border-color:var(--accent);color:var(--accent)}
+  .tabpane{display:none}.tabpane.active{display:block}
+  /* search & chips */
+  .search{width:100%;background:#0a0e14;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px 14px;font-size:14px;margin:10px 0;font-family:inherit}
+  .search:focus{outline:none;border-color:var(--accent)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .chips button{background:var(--panel2);border:1px solid var(--border);color:var(--dim);padding:4px 12px;border-radius:14px;cursor:pointer;font-size:12px;font-family:inherit}
+  .chips button.active{color:#fff;border-color:currentColor}
+  details{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin:8px 0;padding:0}
+  details summary{cursor:pointer;padding:11px 14px;font-weight:600;color:#fff;font-size:14px;list-style:none}
+  details summary::before{content:"▸ ";color:var(--accent)}
+  details[open] summary::before{content:"▾ "}
+  details .body{padding:2px 16px 14px;border-top:1px solid var(--border)}
+  /* architecture diagram */
+  .arch{display:flex;flex-direction:column;gap:8px;margin:16px 0}
+  .arch .layer{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px}
+  .arch .layer .lt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+  .arch .boxes{display:flex;gap:8px;flex-wrap:wrap}
+  .arch .box{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:6px 11px;font-size:12.5px;font-family:var(--mono)}
+  .arch .box.hl{border-color:var(--accent);color:var(--accent)}
+  .arch .arrow{text-align:center;color:var(--dim);font-size:15px;line-height:1}
+  /* param cards */
+  .param{background:var(--panel);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;padding:12px 15px;margin:10px 0}
+  .param.req{border-left-color:var(--red)} .param.opt{border-left-color:var(--yellow)} .param.rec{border-left-color:var(--green)}
+  .param .pname{font-family:var(--mono);font-size:14px;color:#fff;font-weight:700}
+  .param .pmeta{font-size:11.5px;color:var(--dim);margin:2px 0 8px}
+  .param dl{margin:6px 0;display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:13.3px}
+  .param dt{color:var(--dim);font-weight:600}
+  .param dd{margin:0}
+  .status-strip{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .status-strip .st{background:#0f2416;border:1px solid #1f5c2d;color:#a7e8b4;border-radius:8px;padding:6px 12px;font-size:12.5px;font-family:var(--mono)}
+  .kbd{background:#21283a;border:1px solid #3a4557;border-bottom-width:2px;border-radius:5px;padding:1px 7px;font-family:var(--mono);font-size:12px;color:#fff}
+  .stepnum{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#04121d;font-weight:700;font-size:13px;margin-right:8px;flex-shrink:0}
+  .flowstep{display:flex;align-items:flex-start;margin:10px 0}
+  .hidden{display:none!important}
+  .count{color:var(--dim);font-size:12.5px;margin-left:8px}
+  @media(max-width:900px){nav{display:none}main{padding:22px}}
+</style>
+</head>
+<body>
+<div id="layout">
+<nav>
+  <div class="brand">NormaCore · DESK-CORE<small>Interactive repository guide · verified 2026-11-26</small></div>
+  <div class="navgroup">Orient</div>
+  <a href="#start">1. Start here</a>
+  <a href="#modes">2. Run modes</a>
+  <a href="#verify">3. Verification ladder</a>
+  <a href="#arch">4. Architecture &amp; repo map</a>
+  <div class="navgroup">Do</div>
+  <a href="#workflow">5. First robotics workflow</a>
+  <a href="#uis">6. TUIs, dashboard &amp; CLIs</a>
+  <a href="#components">7. Component explorer</a>
+  <a href="#tools">8. MCP tool reference</a>
+  <a href="#sim">9. Simulation playground</a>
+  <div class="navgroup">Master</div>
+  <a href="#calib">10. Calibration deep-dive</a>
+  <a href="#safety">11. Safety</a>
+  <a href="#trouble">12. Troubleshooting &amp; limits</a>
+  <a href="#docs">13. Documentation map</a>
+</nav>
+<main>
+
+<!-- ═══════════════════ 1. START ═══════════════════ -->
+<section id="start">
+<h1>NormaCore / DESK-CORE — Interactive Guide</h1>
+<p class="sub">Everything already built in this repository, how to run it, and how to go from zero to a pick-and-place workflow on the ElRobot arm.</p>
+
+<div class="ok"><b>Yes — the app is runnable.</b> Verified on this machine (macOS, offline, mock bridge):</div>
+<div class="status-strip">
+  <span class="st">mcp_smoke.py ✓ PASS</span>
+  <span class="st">test_reconnect.py ✓ PASS</span>
+  <span class="st">test_primitives.py ✓ 34 checks</span>
+  <span class="st">pytest ✓ 225 passed</span>
+  <span class="st">mcp_tui --test ✓ 49 tools</span>
+  <span class="st">agent_tui --test ✓ PASS</span>
+  <span class="st">guided_tour ✓ pick+place</span>
+</div>
+
+<h3>What is this repository?</h3>
+<p><b>NormaCore</b> is a unified toolkit for physical systems: the <b>ElRobot</b> 7+1&nbsp;DoF 3D-printed arm, the <b>Station</b> real-time runtime (motor bus + cameras + web UI), the <b>Gremlin</b> protobuf SDK, and a <b>SmolVLA</b> imitation-learning pipeline. <b>DESK-CORE</b> (<code>desk_core/</code>) is the Python control layer built on top for the hackathon: an MCP server with <b>49 tools</b> that lets an agent (Claude Code, Codex, or a Textual TUI) observe a desk through two cameras, localize objects in metric 3D, plan collision-checked motion with TRAC-IK + MuJoCo, and pick &amp; place — with a reflex safety layer, replay logging, and a full calibration pipeline.</p>
+
+<h3>Choose your path</h3>
+<div class="grid">
+  <div class="card"><h4>🖥️ No hardware (you are here)</h4>
+    <p>Everything runs against <code>MockStationBridge</code> — a simulated arm plus a synthetic 3D desk scene rendered into both camera views. No Station, no API keys, no robot.</p>
+    <p class="try">→ Start with the <a href="#workflow">guided tour</a>, then the <a href="#uis">TUIs</a>.</p></div>
+  <div class="card"><h4>🦾 You have the ElRobot rig</h4>
+    <p>Station runs on the rig host (USB to motors + cameras). Your laptop connects over TCP&nbsp;:8888. Set <code>STATION_HOST</code> in <code>.env</code>, verify calibration, then run the same tools live.</p>
+    <p class="try">→ <a href="#modes">Run modes</a> · <a href="#calib">Calibration</a> · <a href="#safety">Safety rules</a>.</p></div>
+  <div class="card"><h4>🧭 Just exploring the code</h4>
+    <p>Browse the <a href="#components">component explorer</a> (every module &amp; script, what it does, how to try it) and the <a href="#tools">49-tool MCP reference</a>.</p>
+    <p class="try">→ <a href="#arch">Architecture</a> first for the mental model.</p></div>
+</div>
+
+<h3>60-second quickstart (no hardware)</h3>
+<div class="cmd">uv run --offline --managed-python python scripts/guided_tour.py</div>
+<p class="sub">A narrated, interactive pick-and-place on the simulated desk: observe → localize → geometry → obstacles → pick → place → verify → estop. Press Enter between steps; each step shows the exact MCP call an agent would make. Add <code>--auto</code> to run it straight through.</p>
+<div class="note">All commands in this guide use <code>uv run --offline --managed-python</code> — the repo's reproducible invocation (Python 3.12 pinned in <code>.python-version</code>, deps in <code>uv.lock</code>). The first <code>uv run</code> creates <code>.venv</code>.</div>
+</section>
+
+<!-- ═══════════════════ 2. MODES ═══════════════════ -->
+<section id="modes">
+<h2>2. Run modes — mock, synthetic, live</h2>
+<p>The bridge is selected by <code>create_bridge()</code>: <b>DESK_MOCK=1 or empty STATION_HOST → MockStationBridge</b>; otherwise <b>LiveStationBridge</b> connects to <code>STATION_HOST:STATION_PORT</code>.</p>
+<div class="danger"><b>The #1 silent failure:</b> if <code>STATION_HOST</code> is unset, commands "succeed" against the mock and move nothing. The 2026-11-22 run log records two such phantom go-home runs. <b>Always check <code>observe()</code> → <code>link.bridge</code> says <code>"live"</code> before commanding the real arm.</b></div>
+
+<div class="tabs" data-tabs="modes">
+  <button class="active" data-tab="m-mock">Mock (static frames)</button>
+  <button data-tab="m-synth">Synthetic simulation</button>
+  <button data-tab="m-live">Live rig</button>
+</div>
+<div id="m-mock" class="tabpane active">
+  <p>Simulated 8-DOF arm with creep-clamped motion, grip-slack detection, and camera frames served from <code>mock_frames/top.jpg</code> / <code>wrist.jpg</code> (or real snapshots with <code>DESK_MOCK_REAL_SNAPS=1</code>). This is what the test suite and smoke scripts use.</p>
+  <div class="cmd">DESK_MOCK=1 uv run --offline --managed-python python scripts/mcp_tui.py --mock</div>
+</div>
+<div id="m-synth" class="tabpane">
+  <p><code>DESK_MOCK_SYNTHETIC=1</code> renders a <b>live synthetic 3D desk</b> into both views: objects are projected from their real base-frame coordinates, the wrist view follows the gripper pose, and picks/places actually move objects in the scene inventory. This is the native simulation — the OpenCV vision fallback can genuinely "see" and localize objects in it. Special scenes:</p>
+  <ul>
+    <li><code>DESK_MOCK_HEADING_OUT=1</code> — keys / mug / departure-tray scene for the X-Ray preflight demo (<a href="#sim">§9</a>).</li>
+    <li><code>DESK_MOCK_HIVE_SEED=42</code> — 12 scattered Hive tiles for the sorting demo (<a href="#sim">§9</a>).</li>
+  </ul>
+  <div class="cmd">DESK_MOCK=1 DESK_MOCK_SYNTHETIC=1 uv run --offline --managed-python python scripts/agent_tui.py --mock</div>
+</div>
+<div id="m-live" class="tabpane">
+  <p>Station must be running on the rig host (<code>scripts/run_station.sh</code> → NormFS TCP :8888, web viewer :8889). Your <code>.env</code> currently points at a Tailscale rig host. Routing IDs come from <code>.env</code> first, then <code>rig_calib.json → hardware</code>.</p>
+  <div class="cmd"><span class="cmt"># .env for live operation</span>
+STATION_HOST=100.80.28.83   <span class="cmt"># rig host IP (or 127.0.0.1 on the rig itself)</span>
+STATION_PORT=8888
+STATION_BUS_SERIAL=5B8E115307
+CAMERA_TOP=11391:19040:1:38
+CAMERA_WRIST=11391:19040:1:40
+ROBOT_NUM_MOTORS=8</div>
+  <div class="cmd"><span class="cmt"># discover buses / cameras / ranges after replugging USB</span>
+uv run --offline --managed-python python scripts/probe_station.py</div>
+  <div class="warn">Live motion additionally requires: fresh fault-free telemetry, calibrated joint signs &amp; zeros, and (for <code>plan_and_move</code>/<code>move_flange</code> execution) torque already enabled and an unloaded gripper near its open limit. See <a href="#calib">calibration</a> and <a href="#safety">safety</a>.</div>
+</div>
+
+<h3>Environment variables that matter</h3>
+<table>
+<tr><th>Variable</th><th>Default</th><th>Effect</th></tr>
+<tr><td><code>STATION_HOST</code> / <code>STATION_PORT</code></td><td>empty / 8888</td><td>Empty → mock bridge. Set → live TCP connection.</td></tr>
+<tr><td><code>DESK_MOCK</code></td><td>unset</td><td><code>1</code> forces mock regardless of <code>.env</code>.</td></tr>
+<tr><td><code>DESK_MOCK_SYNTHETIC</code></td><td>unset</td><td><code>1</code> renders the live synthetic desk instead of static JPEGs.</td></tr>
+<tr><td><code>DESK_NO_DOTENV</code></td><td>unset</td><td><code>1</code> skips loading <code>.env</code> (used by tests &amp; mock launches).</td></tr>
+<tr><td><code>ROBOT_MAX_STEP_TICKS</code></td><td>400 (code)</td><td>Creep limit per motion command. <code>.env</code> here sets 250. Gripper closes need repeated steps because of this.</td></tr>
+<tr><td><code>ROBOT_MAX_CMD_STALE_S</code></td><td>10</td><td>Motion refused if telemetry older than this.</td></tr>
+<tr><td><code>ROBOT_STALE_RESUB_S</code></td><td>8</td><td>Silence before the supervisor rebuilds NormFS subscriptions.</td></tr>
+<tr><td><code>ROBOT_NUM_MOTORS</code></td><td>8</td><td>8 = ElRobot (7 arm + gripper); 6 = SO-101.</td></tr>
+<tr><td><code>PINK_IK_URL</code></td><td>unset</td><td>Remote Pink IK HTTP service; takes precedence over local TRAC-IK.</td></tr>
+<tr><td><code>DESK_CALIB_PATH</code></td><td>auto</td><td>Override which calibration file loads.</td></tr>
+<tr><td><code>DESK_RUNLOG</code> / <code>DESK_RUNS_DIR</code></td><td>1 / <code>runs/</code></td><td>Tool-call replay logging.</td></tr>
+<tr><td><code>GEMINI_API_KEY</code> etc.</td><td>empty</td><td>Optional vision-model keys; OpenCV fallback works without them.</td></tr>
+<tr><td><code>DASHBOARD_HOST</code> / <code>DASHBOARD_TOKEN</code></td><td>127.0.0.1</td><td>Mission Control bind; non-loopback requires token + TLS.</td></tr>
+</table>
+<p class="sub">Full list with tuning defaults: <code>.env.example</code>.</p>
+</section>
+
+<!-- ═══════════════════ 3. VERIFY ═══════════════════ -->
+<section id="verify">
+<h2>3. Verification ladder — prove it works before you move</h2>
+<p>Run these in order. All are offline-safe (mock bridge) and were re-run for this guide on 2026-11-26.</p>
+
+<div class="flowstep"><span class="stepnum">1</span><div><b>Unit suite</b> — IK, motion, grasp, stereo, hive, homography, bridge, scripts.
+<div class="cmd">uv run --offline --managed-python pytest -q</div>
+<span class="sub">Result: <b>225 passed</b>. (If you ever see 3 <code>test_sightings</code> failures, a live <code>.env</code> is leaking into tests — fixed in <code>tests/conftest.py</code> via <code>DESK_NO_DOTENV=1</code>; you can also prefix any run with it.)</span></div></div>
+
+<div class="flowstep"><span class="stepnum">2</span><div><b>Reconnect supervisor</b> — fake Station dies; bridge must rebuild subscriptions and refuse stale motion.
+<div class="cmd">uv run --offline --managed-python python scripts/test_reconnect.py</div>
+<span class="sub">Result: PASS — 12 checks including stale-motion lockout and torque-off fallback.</span></div></div>
+
+<div class="flowstep"><span class="stepnum">3</span><div><b>MCP smoke</b> — spawns the server exactly like Claude Code does; observe → move → grasp → release → home → estop, then verifies the replay log.
+<div class="cmd">uv run --offline --managed-python python scripts/mcp_smoke.py</div>
+<span class="sub">Result: PASS in ~1.6 s, 49 tools exposed. Add <code>--live</code> on the rig.</span></div></div>
+
+<div class="flowstep"><span class="stepnum">4</span><div><b>Primitives &amp; composites</b> — tick↔rad round-trip, IK FK-verification, limits rejection, pixel→world undistortion, wrist FK, pick_pixel, localize_3d (OpenCV + Gemini paths).
+<div class="cmd">uv run --offline --managed-python python scripts/test_primitives.py</div>
+<span class="sub">Result: PASS — all 34 checks.</span></div></div>
+
+<div class="flowstep"><span class="stepnum">5</span><div><b>Calibration sanity</b> — schema, SO(3) extrinsics, ray-plane vs H_table, joint zeros, wrist FK.
+<div class="cmd">uv run --offline --managed-python python scripts/verify_calib.py</div>
+<span class="sub">On the rig add <code>--live --save-overlay</code> to project the base frame + gripper onto the top image — the single best visual calibration check.</span></div></div>
+
+<div class="flowstep"><span class="stepnum">6</span><div><b>TUI self-tests</b> — headless run of every tool through the real TUI code paths.
+<div class="cmd">uv run --offline --managed-python python scripts/mcp_tui.py --test
+uv run --offline --managed-python python scripts/agent_tui.py --test</div>
+<span class="sub">Result: 49 tools loaded &amp; executed ✓; voice/vision agent PASS ✓.</span></div></div>
+
+<div class="flowstep"><span class="stepnum">7</span><div><b>Full guided workflow</b> — the onboarding pick-and-place itself.
+<div class="cmd">uv run --offline --managed-python python scripts/guided_tour.py --auto</div>
+<span class="sub">Result: TOUR COMPLETE — keys picked (holding=True), placed in tray, verified via scene state.</span></div></div>
+</section>
+
+<!-- ═══════════════════ 4. ARCH ═══════════════════ -->
+<section id="arch">
+<h2>4. Architecture &amp; repository map</h2>
+<h3>The control stack, top to bottom</h3>
+<div class="arch">
+  <div class="layer"><div class="lt">Agents &amp; operators</div><div class="boxes">
+    <span class="box">Claude Code / Codex (.mcp.json)</span><span class="box">mcp_tui.py</span><span class="box">agent_tui.py (voice+vision)</span><span class="box">dashboard :8765</span><span class="box">main_control CLI</span><span class="box hl">guided_tour.py</span></div></div>
+  <div class="arrow">↓ MCP JSON-RPC over stdio</div>
+  <div class="layer"><div class="lt">desk_core.mcp_server — 49 tools + 2 prompt skills</div><div class="boxes">
+    <span class="box">primitives</span><span class="box">composites (pick/place/sequence)</span><span class="box">wrist-stereo pipeline</span><span class="box">MuJoCo preflight tools</span><span class="box">motion lock + runlog</span></div></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><div class="lt">Core modules</div><div class="boxes">
+    <span class="box">motion.py (min-jerk, gravity FF)</span><span class="box">ik_adapter → ik_tracik / ik_pink</span><span class="box">ik_mujoco (collision preflight)</span><span class="box">calib_store (ticks↔rad, rays)</span><span class="box">urdf_fk</span><span class="box">vision_3d (VLM + HSV)</span><span class="box">wrist_stereo / stereo_sweep</span><span class="box">tolerant_grasp</span><span class="box">robo_jev (reflex)</span></div></div>
+  <div class="arrow">↓ one interface, two implementations</div>
+  <div class="layer"><div class="lt">desk_core.station_bridge</div><div class="boxes">
+    <span class="box hl">MockStationBridge (sim arm + synthetic desk)</span><span class="box">LiveStationBridge (supervisor, safe-start, creep clamp, freshness gate)</span></div></div>
+  <div class="arrow">↓ NormFS TCP :8888 (live only)</div>
+  <div class="layer"><div class="lt">NormaCore Station (Go/Rust binary, software/station)</div><div class="boxes">
+    <span class="box">st3215/rx telemetry</span><span class="box">st3215/inference ranges</span><span class="box">commands queue</span><span class="box">usbvideo/* JPEGs</span><span class="box">web viewer :8889</span></div></div>
+  <div class="arrow">↓ USB</div>
+  <div class="layer"><div class="lt">Hardware</div><div class="boxes">
+    <span class="box">ElRobot follower: 8× ST3215 (7 arm + gripper)</span><span class="box">top camera (scene)</span><span class="box">wrist camera (eye-in-hand)</span></div></div>
+</div>
+
+<h3>How a prompt becomes motion</h3>
+<ol>
+  <li><b>Observe</b> — cameras + encoder ticks via the bridge.</li>
+  <li><b>Localize</b> — vision model (or HSV fallback) returns a pixel; <code>calib_store</code> undistorts it, casts a ray through the calibrated camera pose, intersects the table plane → metric (x, y, z) in <code>base_link</code>.</li>
+  <li><b>Solve IK</b> — TRAC-IK bounded by live motor ranges, FK-verified (≤0.5 mm / ≤0.3°) before return.</li>
+  <li><b>Check</b> — joint limits, table clearance, MuJoCo collision + shoulder-torque preflight for the newer tools.</li>
+  <li><b>Execute</b> — safe-start torque, creep-clamped steps, min-jerk streaming with per-leg telemetry checks; Robo-Jev watches armed crops and can abort mid-move.</li>
+  <li><b>Log</b> — every call + frames → <code>runs/&lt;UTC&gt;/calls.jsonl</code>, replayable.</li>
+</ol>
+
+<h3>Repository map</h3>
+<table>
+<tr><th>Path</th><th>What lives there</th></tr>
+<tr><td><code>desk_core/</code></td><td>The Python control layer (30 modules) — MCP server, bridges, IK, motion, vision, calibration, safety, UIs. <a href="#components">Explorer →</a></td></tr>
+<tr><td><code>scripts/</code></td><td>33 runnable tools: TUIs, smoke tests, calibration capture/solve/verify, measurement, replay, plotting. <a href="#components">Explorer →</a></td></tr>
+<tr><td><code>tests/</code></td><td>225 pytest checks incl. MuJoCo contact tests (<code>test_sweep_aside.py</code>).</td></tr>
+<tr><td><code>calib/</code></td><td><code>rig_calib.json</code> (active, calibrated), <code>rig_calib.example.json</code> (schema reference), <code>fixed_positions.json</code> (home), <code>drop_location.json</code>, <code>gravity_ff.json</code>, <code>hive_layout.json</code>, <a href="#calib">README contract</a>.</td></tr>
+<tr><td><code>calib_frames/</code></td><td>Captured calibration sessions: <code>session1/</code> intrinsics, hand-eye samples, scene captures (mostly git-ignored).</td></tr>
+<tr><td><code>hardware/elrobot/</code></td><td>3D-printable arm; <code>simulation/elrobot_follower.urdf</code> + STLs — the kinematic/collision model used by FK, IK and MuJoCo.</td></tr>
+<tr><td><code>hardware/pgripper/</code></td><td>Parallel-jaw gripper for SO-101.</td></tr>
+<tr><td><code>software/station/</code></td><td>Station runtime source + examples (SO-101 autocalibration, teleop, arm2dog, dogzilla monitor).</td></tr>
+<tr><td><code>software/ai/smolvla_py/</code></td><td>SmolVLA fine-tuning + policy deployment for imitation learning.</td></tr>
+<tr><td><code>shared/gremlin_go/</code>, <code>shared/gremlin_py/</code></td><td>High-performance protobuf SDK used across the stack.</td></tr>
+<tr><td><code>protobufs/</code></td><td>Wire schemas (motor state, video frames, commands).</td></tr>
+<tr><td><code>runs/</code></td><td>Replay logs: <code>calls.jsonl</code> + <code>frames/</code> per session.</td></tr>
+<tr><td><code>docs/</code></td><td>Architecture, technical documentation, handoffs, hive docs. <a href="#docs">Map →</a></td></tr>
+<tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.claude/skills/</code>, <code>.mcp.json</code></td><td>Agent operator rules + MCP registration + the <code>desk-operator</code> skill.</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════ 5. WORKFLOW ═══════════════════ -->
+<section id="workflow">
+<h2>5. Your first robotics workflow — pick &amp; place</h2>
+<p>The same workflow runs identically on the mock desk and (once calibrated) on the real ElRobot. Three routes, easiest first:</p>
+
+<div class="tabs" data-tabs="routes">
+  <button class="active" data-tab="r-tour">Route A · Guided tour</button>
+  <button data-tab="r-tui">Route B · TUI, tool by tool</button>
+  <button data-tab="r-agent">Route C · Agent / one-shot</button>
+</div>
+
+<div id="r-tour" class="tabpane active">
+  <div class="cmd">uv run --offline --managed-python python scripts/guided_tour.py</div>
+  <p>Narrated end-to-end run on the synthetic desk. The nine steps it performs <i>are</i> the canonical DESK-CORE loop:</p>
+  <table>
+  <tr><th>#</th><th>Tool</th><th>What happens</th></tr>
+  <tr><td>1</td><td><code>observe</code></td><td>Both cameras + 8 motor positions + link health. Confirm bridge type.</td></tr>
+  <tr><td>2</td><td><code>mock_scene_state</code></td><td>Ground-truth inventory (mock only; on the rig, look at the images).</td></tr>
+  <tr><td>3</td><td><code>localize_3d</code></td><td>"blue keys" → pixel + box + metric 6D pose (OpenCV fallback, no key needed).</td></tr>
+  <tr><td>4</td><td><code>pixel_to_world</code>, <code>get_metric_depth</code></td><td>Undistort → ray → table-plane intersection. Calibrated geometry.</td></tr>
+  <tr><td>5</td><td><code>update_scene_obstacle</code></td><td>Register the mug cylinder so planning avoids it.</td></tr>
+  <tr><td>6</td><td><code>pick_at</code></td><td>Open → hover +6 cm → descend → grasp-with-verify → retract.</td></tr>
+  <tr><td>7</td><td><code>place_at</code></td><td>Hover over drop → lower → release → retract → home.</td></tr>
+  <tr><td>8</td><td><code>mock_scene_state</code></td><td>Verify the object actually arrived. Never trust <code>ok:true</code> alone.</td></tr>
+  <tr><td>9</td><td><code>estop</code> + replay</td><td>Hold position; every call logged to <code>runs/&lt;ts&gt;/calls.jsonl</code>.</td></tr>
+  </table>
+</div>
+
+<div id="r-tui" class="tabpane">
+  <div class="cmd">uv run --offline --managed-python python scripts/mcp_tui.py --mock</div>
+  <p>The tool-testing TUI lists all 49 tools colour-coded by safety class (READ / VISION / GEOM / PLAN / GRIP / MOTION / SAFETY). Select a tool, edit its JSON args, execute, inspect the result and camera frames. Reproduce the workflow by running, in order:</p>
+  <ol>
+    <li><code>observe</code> — defaults are fine.</li>
+    <li><code>localize_3d</code> — set <code>query:"blue keys"</code>, <code>use_gemini:false</code>. Note the returned pose.</li>
+    <li><code>update_scene_obstacle</code> — mug at (0.30, 0.02), cylinder r=0.035 h=0.09.</li>
+    <li><code>pick_at</code> — paste the localized x/y/z (defaults point at 0.25, 0, 0.05).</li>
+    <li><code>place_at</code> — e.g. x=0.18, y=0.12, z=0.04.</li>
+    <li><code>go_home</code>, then <code>estop</code> to feel the safety tool.</li>
+  </ol>
+  <p class="sub">Motion tools are red and gated behind an "Arm Motion" checkbox — deliberate friction before anything moves.</p>
+</div>
+
+<div id="r-agent" class="tabpane">
+  <h4>From Claude Code / Codex</h4>
+  <p><code>.mcp.json</code> already registers the server. Start your agent in the repo root and prompt:</p>
+  <div class="cmd">"Check the robot, find the blue keys on the desk, register the mug as an
+obstacle, pick the keys and place them at x=0.18 y=0.12, then go home."</div>
+  <p>The agent chains the same tools (the <code>desk_operator_skill</code> / <code>pick_and_place_skill</code> prompts encode the procedure).</p>
+  <h4>One atomic call — <code>execute_sequence</code></h4>
+  <p>Batch steps with <code>$variable</code> chaining; stops on the first failure:</p>
+  <div class="cmd">[
+  {"tool": "update_scene_obstacle", "args": {"name": "mug", "x": 0.30, "y": 0.02, "shape": "cylinder", "radius_m": 0.035, "height_m": 0.09}},
+  {"tool": "localize_3d", "args": {"query": "blue keys", "use_gemini": false}, "save_as": "obj"},
+  {"tool": "pick_at", "args": {"x": "$obj.pose_6d.x", "y": "$obj.pose_6d.y", "z": "$obj.pose_6d.z"}},
+  {"tool": "place_at", "args": {"x": 0.18, "y": 0.12, "z": 0.04}},
+  {"tool": "go_home", "args": {}}
+]</div>
+  <h4>Numbered CLI pipeline</h4>
+  <div class="cmd"><span class="cmt"># dry run: detect → localise → aim wrist (no motion)</span>
+uv run --offline --managed-python python -m desk_core.main_control "red block"
+<span class="cmt"># full 9-stage execution with a grasp-tool definition</span>
+uv run --offline --managed-python python -m desk_core.main_control "earbuds case" \
+  --execute --tool /path/to/grasp_tool.json --obstacles /path/to/obstacles.json</div>
+  <p class="sub">Stages: observe → detect → validate → aim_wrist → stereo capture → depth → graspability → tolerant grasp plan → pick → place (saved drop ticks) → home. See <code>order.md</code>.</p>
+</div>
+
+<h3>Taking it to the real arm — checklist</h3>
+<ol>
+  <li>Station running on the rig host; <code>probe_station.py</code> confirms bus + camera IDs; <code>.env</code> updated.</li>
+  <li><code>verify_calib.py --live --save-overlay</code> — base triad and gripper marker land where they physically are (<a href="#calib">§10</a>).</li>
+  <li><code>observe()</code> → <code>link.bridge == "live"</code>, <code>rx_age_ms</code> small, both cameras present.</li>
+  <li>Register obstacles; prefer composites; keep a hand near power on first runs.</li>
+  <li>Start with <code>move_to_home(max_step=80)</code> (direct ticks, no IK — the most reliable first move), then a pick.</li>
+</ol>
+<div class="warn"><b>Honest status from the live logs:</b> telemetry, cameras, homing and scene localisation (~2 cm agreement) are verified on hardware; a full calibrated pick-and-place of the earbuds case was <i>not</i> completed end-to-end (glossy object → no stereo features; jaw occlusion; gripper creep steps). The mock workflow is fully green; treat live grasping as the frontier. Details: <code>robot_setup.md</code>, <a href="#trouble">§12</a>.</div>
+</section>
+
+<!-- ═══════════════════ 6. UIS ═══════════════════ -->
+<section id="uis">
+<h2>6. TUIs, dashboard &amp; CLIs</h2>
+<div class="grid">
+  <div class="card"><h4>🧰 mcp_tui.py — tool bench</h4>
+    <p class="path">scripts/mcp_tui.py</p>
+    <p>Every MCP tool with editable JSON args, safety colour-coding, camera frame viewer, arm-motion interlock. Best way to learn what each tool does.</p>
+    <div class="cmd">uv run python scripts/mcp_tui.py --mock   <span class="cmt"># or --live / --test</span></div></div>
+  <div class="card"><h4>🎙️ agent_tui.py — voice &amp; vision agent</h4>
+    <p class="path">scripts/agent_tui.py</p>
+    <p>Type or speak commands (<span class="kbd">Ctrl+V</span>); a vision-only LLM plans tool calls. Camera views toggle, secure key manager (<span class="kbd">Ctrl+K</span>, keys in <code>~/.config/desk-core/keys.json</code> 0600), always-on E-STOP (<span class="kbd">Ctrl+E</span>/<span class="kbd">F12</span>). Try "I'm heading out" or "Sort Hive tiles" in mock.</p>
+    <div class="cmd">uv run python scripts/agent_tui.py --mock</div></div>
+  <div class="card"><h4>🛰️ Mission Control dashboard</h4>
+    <p class="path">desk_core/dashboard.py</p>
+    <p>Web UI at <code>127.0.0.1:8765</code>: live top/wrist feeds, joint telemetry, link health, Robo-Jev meters, X-Ray overlay toggle, tool-log tail, E-stop button, 07:30 "First-Light" morning routine.</p>
+    <div class="cmd">uv run --offline --managed-python python -m desk_core.dashboard</div></div>
+  <div class="card"><h4>🔭 desk_scan — periodic overhead scan</h4>
+    <p class="path">desk_core/desk_scan.py</p>
+    <p>Scans the desk immediately, then every 120 s; records every detected item's projected position into the sightings history (NormFS or SQLite). Never moves the arm.</p>
+    <div class="cmd">DESK_MOCK=1 DESK_MOCK_SYNTHETIC=1 DESK_NO_DOTENV=1 \
+  DESK_SIGHTINGS_DB="$HOME/desk-scan-demo.db" \
+  uv run python -m desk_core.desk_scan --interval 2 --provider opencv</div></div>
+  <div class="card"><h4>🎬 replay_run.py — session black box</h4>
+    <p class="path">scripts/replay_run.py</p>
+    <p>Replays any recorded session call-by-call through a fresh MCP server against the current bridge.</p>
+    <div class="cmd">uv run python scripts/replay_run.py --latest</div></div>
+  <div class="card"><h4>📈 trace &amp; plot utilities</h4>
+    <p class="path">scripts/trace_infinity.py · plot_trace.py · plot_stereo_cloud.py</p>
+    <p>Trace an infinity curve with the gripper tip and plot measured vs planned path; render stereo point clouds with Open3D. Great for feeling motion quality.</p>
+    <div class="cmd">uv run python scripts/trace_infinity.py --mock
+uv run python scripts/plot_trace.py --latest</div></div>
+</div>
+<div class="note">Linux TUI rendering notes (fonts, terminal image support): <code>docs/tui-linux.md</code>. The TUIs use Textual + textual-image; any modern terminal works.</div>
+</section>
+
+<!-- ═══════════════════ 7. COMPONENTS ═══════════════════ -->
+<section id="components">
+<h2>7. Component explorer</h2>
+<p class="sub">Every baked-in module and script, what it does, and how to try it. Type to filter.</p>
+<input class="search" id="comp-search" placeholder="Search components… e.g. stereo, grasp, calibration, replay">
+<div class="chips" id="comp-chips"></div>
+<div class="grid" id="comp-grid"></div>
+</section>
+
+<!-- ═══════════════════ 8. TOOLS ═══════════════════ -->
+<section id="tools">
+<h2>8. MCP tool reference <span class="count" id="tool-count"></span></h2>
+<p class="sub">The public contract agents call. Descriptions are pulled live from the server. Filter by safety class or search.</p>
+<input class="search" id="tool-search" placeholder="Search tools… e.g. pick, wrist, obstacle">
+<div class="chips" id="tool-chips"></div>
+<div id="tool-list"></div>
+</section>
+
+<!-- ═══════════════════ 9. SIM ═══════════════════ -->
+<section id="sim">
+<h2>9. Simulation playground — demos that need no hardware</h2>
+
+<details open><summary>🚪 Heading Out — Sim-Before-Steel X-Ray</summary><div class="body">
+<p>The mock starts with keys, a mug between them and the Departure Tray. The routine registers obstacles, <b>preflights the whole transfer in MuJoCo</b> (collision geometry + a 30 g mock payload + shoulder-torque budget), and only carries the keys if a clear path exists. The top view can draw red collision volumes and the certified green flange path.</p>
+<div class="cmd">DESK_MOCK=1 DESK_MOCK_HEADING_OUT=1 uv run python scripts/agent_tui.py --mock
+<span class="cmt"># enable Show Camera Views + Arm Motion, then type: I'm heading out</span></div>
+<p>Via MCP: <code>heading_out()</code> = dry run, <code>heading_out(execute=True)</code> = run the mock transfer. <code>get_frame(camera="top", show_overlay=True)</code> draws the X-Ray. On a calibrated rig the wireframes come from real detections — but execution stays disabled on hardware (sim grasp offset ≠ calibrated live grasp).</p>
+</div></details>
+
+<details><summary>🐝 Hive tile sorting</summary><div class="body">
+<p>12 scattered Hive tiles → two facing rows (cream / black), each insect stacked into its own pile. Pure planning in <code>hive.py</code>; mock execution uses the object inventory + Cartesian stacking model. No API key needed.</p>
+<div class="cmd">DESK_MOCK_HIVE_SEED=42 uv run python scripts/agent_tui.py --mock
+<span class="cmt"># enable Arm Motion, type: Sort Hive tiles</span></div>
+<p>MCP: <code>hive_sort()</code> dry run → <code>hive_sort(execute=True)</code>. Custom scenes: <code>mock_add_object(shape="hive_tile", color="cream"|"black", insect="ant"|"bee"|"beetle")</code>. You can also pass measured <code>tiles</code> directly to preview a layout. Live execution is disabled — tile recognition/pickup is not yet calibrated. Docs: <code>docs/hive-sorting.md</code>, <code>docs/hive-handover.md</code>.</p>
+</div></details>
+
+<details><summary>🧹 sweep_aside — push, don't grasp</summary><div class="body">
+<p>Push a rolling marker (a pen) into a side zone with open jaws: approach from above → descend → constant-height sweep → vertical lift. Full MuJoCo collision + shoulder holding-torque preflight (<code>shoulder_torque_limit_nm</code>, default 0.6 N·m). Dry run unless <code>execute=True</code>. XY points are jaw-tip midpoints; <code>z_mm</code> is clearance above the desk mat.</p>
+<div class="cmd"><span class="cmt"># hardware-free contact test driving the real collision geometry:</span>
+uv run --offline --managed-python pytest -s tests/test_sweep_aside.py</div>
+</div></details>
+
+<details><summary>🎯 servo_align_wrist &amp; wrist IBVS</summary><div class="body">
+<p>Image-based visual servoing at 10 Hz on local CPU: centers the wrist optical ray on a flat elongated marker and rotates the jaws perpendicular to its long axis, with MuJoCo path preflight. <code>verify_wrist_ibvs.py</code> runs it against a <b>MuJoCo-rendered marker</b> — a pure-simulation test of the visual servo loop.</p>
+<div class="cmd">uv run --offline --managed-python python scripts/verify_wrist_ibvs.py</div>
+</div></details>
+
+<details><summary>🧪 Mock scene helpers</summary><div class="body">
+<p><code>mock_add_object(name, x, y, z, color, shape, radius_m)</code> — shapes: cube, cylinder, tray, pen, sphere, wallet, airpods, mobile_phone, hive_tile… <code>mock_scene_state()</code> — ground truth incl. held object &amp; riders (stacked tiles). <code>mock_reset_scene()</code> — restore the default desk. These three turn the mock into a programmable sandbox for testing any workflow.</p>
+</div></details>
+</section>
+
+<!-- ═══════════════════ 10. CALIBRATION ═══════════════════ -->
+<section id="calib">
+<h2>10. Calibration deep-dive 🎯</h2>
+<p>Calibration is what turns pixels into metres and encoder ticks into joint angles. It is the trickiest part of the stack — this section explains <b>every parameter</b>, how each is obtained, and what "high quality" means. Two files matter:</p>
+<ul>
+  <li><code>calib_frames/session1/camera_calibration.json</code> — <b>camera intrinsics</b> (per-camera lens model). Overlaid onto the rig file at load time.</li>
+  <li><code>calib/rig_calib.json</code> — <b>rig calibration</b> (joint mapping, extrinsics, table plane, gripper, hardware IDs). Generated by <code>export_rig_calib.py</code> — <b>never hand-edit calibrated values</b>; <code>rig_calib.example.json</code> is the clean schema reference.</li>
+</ul>
+
+<h3>10.1 The mental model — frames, units, and the pixel→motion chain</h3>
+<table>
+<tr><th>Convention</th><th>Meaning</th></tr>
+<tr><td>World frame</td><td>ElRobot <code>base_link</code>. All metric positions in <b>metres</b>, angles in <b>radians</b>.</td></tr>
+<tr><td>Camera frame</td><td>OpenCV optical: <b>+X right, +Y down, +Z forward out of the lens</b>. (Not ROS camera conventions!)</td></tr>
+<tr><td><code>T_A_B</code></td><td>4×4 row-major homogeneous transform mapping points <i>from</i> frame B <i>into</i> frame A: <code>p_A = T_A_B @ p_B</code>. Direction matters — a flipped transform is the most common extrinsics bug.</td></tr>
+<tr><td>Ticks</td><td>ST3215 12-bit encoder, 0–4095. <code>TICKS_PER_RAD = 4096/2π ≈ 651.9</code>. Motor 8 = gripper.</td></tr>
+<tr><td>Wrist camera</td><td>Eye-in-hand: there is no fixed wrist extrinsic. Runtime pose = <code>T_base_ee(q) @ T_ee_cam_wrist</code> via URDF FK — it moves with the arm.</td></tr>
+</table>
+<div class="cmd"><span class="cmt"># The chain every pick depends on:</span>
+pixel (u,v)
+  → undistort with K, dist            <span class="cmt"># camera intrinsics</span>
+  → ray in camera frame
+  → T_world_cam_top (or FK(q) @ T_ee_cam_wrist for wrist)
+  → intersect plane z = z_table       <span class="cmt"># metric (x,y,z) in base_link</span>
+  → solve_ik (bounded by motor ranges, FK-verified)
+  → angle_rad → tick = zero + sign·angle·651.9
+  → creep-clamped motion command</div>
+<p class="sub">Every parameter below exists to make one link of this chain accurate. If a pick misses, find which link is wrong — <a href="#trouble">§12</a> maps symptoms to parameters.</p>
+
+<h3>10.2 Camera intrinsics — every parameter explained</h3>
+<p class="sub">File: <code>calib_frames/session1/camera_calibration.json</code>, one entry per camera (<code>wrist</code>, <code>scene</code>→top). Produced by <code>scripts/calibrate_cameras.py</code> (checkerboard bundle adjustment).</p>
+
+<div class="param req"><span class="pname">camera_matrix (K)</span>
+<div class="pmeta">3×3 · pixels · REQUIRED for any metric vision</div>
+<dl>
+<dt>Meaning</dt><dd><code>[[fx,0,cx],[0,fy,cy],[0,0,1]]</code>. <b>fx, fy</b> = focal length in pixels — how strongly the lens bends rays into pixel offsets; they set the <i>scale</i> of every ray you cast. <b>cx, cy</b> = principal point, where the optical axis hits the sensor (usually near, but not exactly at, the image centre).</dd>
+<dt>Obtain</dt><dd>Automatic from ≥25 checkerboard views (<code>cv2.calibrateCamera</code> under the hood). Never guess.</dd>
+<dt>If wrong</dt><dd>fx error → depth/position scale error everywhere (a 2% fx error ≈ 2% distance error). cx/cy error → lateral offset that grows toward image edges. This is why "it works in the centre but misses at the corners" is an intrinsics symptom.</dd>
+<dt>Quality</dt><dd>fx ≈ fy for square pixels; cx,cy within ~20 px of centre is normal. Repo session1: 1280×720, fit RMS 0.181 px (wrist) / 0.240 px (scene).</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">distortion_coefficients [k1, k2, p1, p2, k3]</span>
+<div class="pmeta">5 elements · OpenCV order · REQUIRED (applied via cv2.undistortPoints)</div>
+<dl>
+<dt>Meaning</dt><dd><b>k1, k2, k3</b> = radial distortion (barrel/pincushion — straight lines bow outward/inward, strongest at corners). <b>p1, p2</b> = tangential distortion (lens not perfectly parallel to sensor).</dd>
+<dt>Obtain</dt><dd>Same checkerboard fit. Wide-angle USB cameras have significant k1 — it is <i>not</i> optional.</dd>
+<dt>If wrong</dt><dd>Edge pixels project to wrong rays: errors of several cm at the workspace border while the centre looks fine. The repo's top-camera ~2 cm edge error is partly this + coverage gaps.</dd>
+<dt>Quality</dt><dd>Only observable where checkerboard corners actually appeared during capture — see <code>edge_coverage</code>. Don't trust distortion in regions you never showed the board.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">image_size</span>
+<div class="pmeta">[1280, 720] · pixels · intrinsics are resolution-locked</div>
+<dl>
+<dt>Meaning</dt><dd>The resolution the intrinsics were fitted at. K scales linearly with resolution; distortion coefficients do not.</dd>
+<dt>Obtain</dt><dd>Must match the Station stream (<code>station.yaml</code> keeps capture resolution: <code>resize_target: 0</code>, 1280×720@30 mjpeg).</dd>
+<dt>If wrong</dt><dd>Every projection is silently scaled wrong. <b>Changed stream resolution → recalibrate intrinsics.</b> The capture tool rejects a mismatched live stream.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">board {inner_columns, inner_rows, square_mm}</span>
+<div class="pmeta">10 × 7 inner corners · 15 mm squares · the metric ruler of the whole system</div>
+<dl>
+<dt>Meaning</dt><dd><b>Inner corners</b>, not squares (a 10×7 inner-corner board has 11×8 squares). <b>square_mm</b> is the physical edge length — it sets the absolute scale of intrinsics, hand-eye and scene solves alike.</dd>
+<dt>Obtain</dt><dd>Print on matte paper, glue flat to glass/rigid board, <b>measure the printed square with calipers</b> (printers scale!). The repo uses 15 mm.</dd>
+<dt>If wrong</dt><dd>A 1% square-size error becomes a 1% error in <i>every</i> metric measurement downstream — depth, object size, grasp width. Measure, don't assume.</dd>
+</dl></div>
+
+<div class="param rec"><span class="pname">views · reprojection_rmse_px · worst_view_rmse_px · edge_coverage</span>
+<div class="pmeta">quality metrics written by the capture script — your report card</div>
+<dl>
+<dt>views</dt><dd>Accepted board images. Script enforces <b>≥ 25</b>. More is better up to ~40; diversity matters more than count.</dd>
+<dt>reprojection_rmse_px</dt><dd>Mean distance between detected corners and where the fitted model reprojects them. <b>&lt; 0.3 px = excellent</b> (repo: 0.181 / 0.240), 0.3–0.5 acceptable, &gt; 0.5 investigate blur, board warp, or wrong square size.</dd>
+<dt>worst_view_rmse_px</dt><dd>The single worst view (repo: 0.24 / 0.43). One bad view can poison the fit — inspect and drop outliers, refit.</dd>
+<dt>edge_coverage</dt><dd>Whether corners reached the left/right/top/bottom regions of the frame. <b>Aim: all four true.</b> Session1 has gaps (scene: only top covered) — a known weakness that limits edge accuracy. During capture, deliberately put the board in every corner and edge of the frame.</dd>
+</dl></div>
+
+<h4>How to capture high-quality intrinsics</h4>
+<div class="cmd"><span class="cmt"># Linux/V4L2 rig host — Station must be STOPPED (it owns the cameras)</span>
+python3 scripts/calibrate_cameras.py calib_frames/session_next \
+  --camera wrist=/dev/video0 --camera scene=/dev/video4 \
+  --inner-columns 10 --inner-rows 7 --square-mm 15 \
+  --width 1280 --height 720</div>
+<ol>
+  <li><b>Lock focus &amp; exposure</b> if the camera allows; avoid motion blur — hold the board still for each shot.</li>
+  <li><b>Cover the frame:</b> centre, all four corners, all four edges. Distortion is only fitted where corners exist.</li>
+  <li><b>Tilt diversity:</b> ±30–45° about both axes, plus some near-frontal views. Pure fronto-parallel views make focal length and distance ambiguous.</li>
+  <li><b>Distance diversity:</b> board filling ~⅓ to ~⅔ of the frame at different ranges.</li>
+  <li>Good, even lighting; no glare on the board; the whole grid must be visible (the detector rejects partial grids).</li>
+  <li>Check the report card: RMS &lt; 0.3 px, worst view &lt; 0.5 px, all edges covered. Refit after dropping bad views.</li>
+</ol>
+<div class="note">On macOS you can't use the V4L2 capture script — reuse the tracked <code>session1</code> intrinsics if your cameras/stream match, or capture frames through Station and fit with the same OpenCV routine. Intrinsics transfer between machines; extrinsics never do.</div>
+
+<h3>10.3 Rig calibration — every parameter explained</h3>
+<p class="sub">File: <code>calib/rig_calib.json</code>. <span class="badge b-red">REQUIRED</span> <span class="badge b-green">RECOMMENDED</span> <span class="badge b-yellow">OPTIONAL</span> border colours below.</p>
+
+<div class="param req"><span class="pname">joint_zero_ticks {"1"…"7"}</span>
+<div class="pmeta">ST3215 ticks · the encoder reading at each joint's URDF zero angle</div>
+<dl>
+<dt>Meaning</dt><dd><code>angle_rad = joint_signs[i] · (tick − zero_i) / 651.9</code>. Zeros anchor the whole kinematic chain to physical reality. Current rig: <code>[2048, 2048, 2048, 2048, 1845, 1927, 2200]</code> — note joints 5–7 are <i>not</i> mid-range; assuming 2048 everywhere is a classic mistake.</dd>
+<dt>Obtain</dt><dd><code>fit_joint_offsets.py</code> bundle adjustment from hand-eye samples (refines joints 2–6; joint 1 is absorbed by the board pose, joint 7 by the mount). Fallback: linear mapping of Station's calibrated ranges onto URDF limits (<code>viewer_mapping</code>).</dd>
+<dt>If wrong</dt><dd>FK reports a pose the arm isn't in → IK solutions miss by a constant offset; wrist-camera projections drift; grasps land centimetres away. A 20-tick zero error ≈ 1.75° ≈ 1.5 cm at 0.5 m reach.</dd>
+<dt>Quality</dt><dd>Leave-one-out prediction in the fit report should be a few mm; re-fit after any servo re-calibration or reset.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">joint_signs {"1"…"7"}</span>
+<div class="pmeta">+1 / −1 · motor direction vs URDF positive rotation</div>
+<dl>
+<dt>Meaning</dt><dd>Whether increasing ticks rotates the joint in the URDF-positive direction. All +1 on the current rig.</dd>
+<dt>Obtain</dt><dd>Jog each joint +0.1 rad with <code>move_joint</code> and watch which way it physically goes vs the URDF convention; or from the fit. A flipped servo wiring shows up here.</dd>
+<dt>If wrong</dt><dd>The arm mirrors commands — IK "solutions" move the wrong way. Catastrophic and obvious; check signs before any live IK motion.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">T_world_cam_top</span>
+<div class="pmeta">4×4 · top-camera optical frame → base_link · makes the overhead view metric</div>
+<dl>
+<dt>Meaning</dt><dd>Fixed pose of the scene camera: rotation R (optical axes in base coordinates) + translation t (camera position in metres). The translation's z is the camera height (~0.37 m in the current fit; <code>cam_height_top_m</code> 0.62 is only the nominal fallback).</dd>
+<dt>Obtain</dt><dd><code>capture_scene_board.py</code> + <code>solve_scene_to_base.py</code>: the fixed board is seen by the scene camera; its base-frame pose is already known from the hand-eye fit, so <code>T_base_cam_scene = T_base_board @ inv(T_cam_scene_board)</code>.</dd>
+<dt>If wrong</dt><dd>Every top-camera localization is rotated/shifted. <code>verify_calib.py</code> checks: R must be valid SO(3) (det=+1, orthonormal), camera above the table, optical +Z pointing <i>down</i> (R[2,2] &lt; 0).</dd>
+<dt>Quality</dt><dd>The <code>--live --save-overlay</code> reprojection is the ground truth test: the drawn base triad must sit on the physical base, the EE marker on the gripper.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">T_ee_cam_wrist</span>
+<div class="pmeta">4×4 · wrist optical frame → Gripper_Base_v1_1 flange · the hand-eye result</div>
+<dl>
+<dt>Meaning</dt><dd>Where the eye-in-hand camera sits relative to the flange. Runtime: <code>T_base_cam_wrist(q) = FK(q) @ T_ee_cam_wrist</code> — errors here <i>move with the arm</i>, the worst kind.</dd>
+<dt>Obtain</dt><dd>Hand-eye: capture the fixed board at 15–20 varied flange poses (<code>capture_wrist_mount.py</code>), solve with Park's method (<code>calibrate_wrist_mount.py</code>) or joint bundle adjustment (<code>fit_joint_offsets.py</code>, preferred — also refits zeros).</dd>
+<dt>If wrong</dt><dd>Wrist stereo depth and <code>aim_wrist</code> degrade; stereo triangulation disagrees with the scene projection.</dd>
+<dt>Quality</dt><dd>Fit consistency on the current rig: <b>10.1 mm / 2.53°</b> board-position RMS across views. Held-out validation on the physical mount is the open item in the handoff — re-check after any mount bump.</dd>
+</dl></div>
+
+<div class="param req"><span class="pname">z_table</span>
+<div class="pmeta">metres · tabletop height in base_link · the ray-plane target</div>
+<dl>
+<dt>Meaning</dt><dd>Every <code>pixel_to_world</code> / <code>get_metric_depth</code> intersects the camera ray with the plane z = z_table (current: 0.00237 m — the desk mat surface). Objects are assumed to sit on it.</dd>
+<dt>Obtain</dt><dd>From the board solve (board lies on the table), or measure the mat/base offset. <code>reanchor_plane.py --z-table</code> sets it during a fast re-anchor.</dd>
+<dt>If wrong</dt><dd>x/y scale error proportional to camera height above the plane; grasps hover too high/low. Calibrate to the <b>mat surface you actually grasp on</b>, not the bare desk.</dd>
+</dl></div>
+
+<div class="param opt"><span class="pname">H_table (+ table_anchors)</span>
+<div class="pmeta">3×3 homography · top pixel [u,v,1] → table [X,Y,1] at z_table · the fast alternative</div>
+<dl>
+<dt>Meaning</dt><dd>A planar shortcut: maps pixels directly to table coordinates without full extrinsics. Valid <b>only on the table plane</b> — no depth for objects above it, no wrist support.</dd>
+<dt>Obtain</dt><dd><code>reanchor_plane.py</code>: click 4 known table points (or reuse saved <code>table_anchors</code>), &lt; 60 s. Great Sunday-morning fix when the camera got bumped.</dd>
+<dt>If wrong</dt><dd><code>verify_calib.py</code> cross-checks H_table against ray-plane at 3 test pixels and warns if they differ &gt; 25 mm — that warning means the table/camera moved; re-anchor.</dd>
+</dl></div>
+
+<div class="param rec"><span class="pname">gripper {motor_id, open_ticks, close_ticks, min_holding_gap_ticks}</span>
+<div class="pmeta">motor 8 · ticks · how the gripper knows "open", "closed", and "holding"</div>
+<dl>
+<dt>Meaning</dt><dd><b>open_ticks</b> (2864) / <b>close_ticks</b> (1232): commanded jaw extremes. <b>min_holding_gap_ticks</b> (120): an object prevents full closure — "holding" is inferred when the jaw stays ≥120 ticks away from the closed setpoint.</dd>
+<dt>Obtain</dt><dd>Command open/close, read the settled encoder positions (<code>get_state</code>), write them here. Re-measure after jaw/gear changes.</dd>
+<dt>If wrong</dt><dd><code>grasp()</code> reports holding=False on a good grip (or True on an empty close). Note: each command creeps at most <code>ROBOT_MAX_STEP_TICKS</code>, so a full close takes repeated steps — the live logs show a single close only partly closing.</dd>
+<dt>Limitation</dt><dd>Position-only inference can't distinguish a stalled jaw from a held object — a known open item (§12).</dd>
+</dl></div>
+
+<div class="param rec"><span class="pname">hardware {bus_serial, camera_top, camera_wrist}</span>
+<div class="pmeta">routing IDs · fill gaps when .env omits them</div>
+<dl>
+<dt>Meaning</dt><dd>Which ST3215 bus is the follower, and which camera unique_ids are top/wrist (substring match). <code>.env</code> wins; these are the fallback.</dd>
+<dt>Obtain</dt><dd><code>scripts/probe_station.py</code> prints buses, motors, ranges and saves camera snapshots. Re-probe after replugging USB — IDs change.</dd>
+</dl></div>
+
+<div class="param opt"><span class="pname">The remaining fields</span>
+<div class="pmeta">identity, fallbacks and conveniences</div>
+<dl>
+<dt>calibrated</dt><dd><code>true</code> gate — the store treats values as placeholders while false. Set by the export script.</dd>
+<dt>arm_type / num_arm_joints / world_frame / ee_link / wrist_mount_link</dt><dd>Model identity: elrobot, 7 arm joints, base_link world, <code>Gripper_Base_v1_1</code> flange. The TCP (jaw-tip) offset lives in the grasp-tool definition, not here.</dd>
+<dt>joint_names</dt><dd>URDF names <code>rev_motor_01…07</code> — the FK/IK chain order.</dd>
+<dt>home_joints_rad</dt><dd>Resting pose (all zeros here). Saved home <i>ticks</i> live in <code>calib/fixed_positions.json</code>; <code>move_to_home</code> replays them directly — the most reliable homing path.</dd>
+<dt>cam_height_top_m / cam_height_wrist_m</dt><dd>Nominal fallback heights (0.62 / 0.25 m) used only when extrinsics are missing. Not a substitute for calibration.</dd>
+<dt>K_top / dist_top / K_wrist / dist_wrist</dt><dd>Optional inline intrinsics; normally overlaid from <code>camera_calibration.json</code> at load time, so they aren't copied into the rig file.</dd>
+</dl></div>
+
+<h3>10.4 The full rig-calibration pipeline (fixed-board method)</h3>
+<div class="warn"><b>The golden rule: the board must not move</b> between the hand-eye session and the scene-to-base solve. Everything chains off one fixed board pose. If it moved, start over — <code>check_board_moved.py</code> exists precisely to detect this.</div>
+
+<div class="flowstep"><span class="stepnum">1</span><div><b>Intrinsics</b> (§10.2) → <code>calib_frames/session1/camera_calibration.json</code>. Skip if unchanged cameras/resolution.</div></div>
+<div class="flowstep"><span class="stepnum">2</span><div><b>Hand-eye capture</b> — fix the board, manually pose the follower, save image+ticks pairs.
+<div class="cmd">python3 scripts/capture_wrist_mount.py calib_frames/hand_eye_next \
+  --host 127.0.0.1 --port 8888 --bus 5B8E115307 --camera 11391:19040:1:40</div>
+<span class="sub">The <b>READY gate</b>: all 7 motors fresh (&lt;0.35 s), pose steady 0.7 s within 3 ticks, frame during the hold, ≥25-tick difference from every saved pose. Wait for READY, press Space. Collect <b>15–20 poses with varied orientations</b> (tilts left/right/forward/back — rotation diversity beats translation). q/Esc to finish, <code>--resume</code> to add more. Sends no motor commands.</span></div></div>
+<div class="flowstep"><span class="stepnum">3</span><div><b>Joint fit</b> — bundle-adjust the wrist mount + board pose + servo zeros (joints 2–6) over all corner reprojections, with leave-one-out validation.
+<div class="cmd">python3 scripts/fit_joint_offsets.py calib_frames/hand_eye_combined/samples.json \
+  --calibration calib_frames/session1/camera_calibration.json \
+  --ranges calib_frames/hand_eye_1/follower_ranges.json --rig-zeros \
+  --output calib_frames/hand_eye_combined/fit_report.json \
+  --mount-output calib_frames/hand_eye_combined/wrist_mount_final.json</div>
+<span class="sub">Joint 1's offset is absorbed by the board pose and joint 7's by the mount, so both stay fixed. <code>auto_board_origin.py</code> can add a consistent board origin to every sample without clicking. Alternative solver: <code>calibrate_wrist_mount.py</code> (Park hand-eye, click the same physical origin per image).</span></div></div>
+<div class="flowstep"><span class="stepnum">4</span><div><b>Scene camera → base</b> — one scene view of the same fixed board + a simultaneous wrist view as a movement check.
+<div class="cmd">python3 scripts/capture_scene_board.py calib_frames/scene_1   <span class="cmt"># needs running Station</span>
+python3 scripts/solve_scene_to_base.py calib_frames/scene_1/capture.json \
+  --calibration calib_frames/session1/camera_calibration.json \
+  --wrist-mount calib_frames/hand_eye_combined/wrist_mount_final.json \
+  --output calib_frames/scene_1/scene_to_base.json</div></div></div>
+<div class="flowstep"><span class="stepnum">5</span><div><b>Board-moved check</b> (optional but cheap) — one wrist view per arm pose; a <i>consistent</i> offset means the board moved, scatter around zero is calibration noise.
+<div class="cmd">python3 scripts/check_board_moved.py calib_frames/board_check \
+  --calibration calib_frames/session1/camera_calibration.json \
+  --wrist-mount calib_frames/hand_eye_combined/wrist_mount_final.json</div></div></div>
+<div class="flowstep"><span class="stepnum">6</span><div><b>Export → verify → hot-reload</b>
+<div class="cmd">python3 scripts/export_rig_calib.py        <span class="cmt"># writes calib/rig_calib.json from the result files</span>
+uv run --offline --managed-python python scripts/verify_calib.py
+uv run --offline --managed-python python scripts/verify_calib.py --live --save-overlay</div>
+<span class="sub">Then MCP <code>reload_config()</code> + <code>get_calib_status()</code> — no server restart needed. The export preserves keys it doesn't own (gripper, home pose…).</span></div></div>
+
+<h3>10.5 The fast path — reanchor_plane (&lt; 60 s)</h3>
+<p>When the scene camera got nudged but nothing else changed, skip the full pipeline: click 4 table points with known base-frame coordinates and rewrite <code>H_table</code> + <code>z_table</code>.</p>
+<div class="cmd"><span class="cmt"># headless: pixel;pixel;pixel;pixel  ↔  world x,y pairs</span>
+uv run --offline --managed-python python scripts/reanchor_plane.py \
+  --pixels "120,110;520,110;520,390;120,390" \
+  --world-points "0.35,0.18;0.35,-0.18;0.15,-0.18;0.15,0.18" \
+  --z-table 0.00237
+<span class="cmt"># or reuse saved anchors interactively on the live rig:</span>
+uv run --offline --managed-python python scripts/reanchor_plane.py --live --interactive</div>
+<p class="sub">Limitations: planar only (objects' tops still project to the table plane), top camera only, and it doesn't fix joint zeros or the wrist mount. Use the full pipeline when those change.</p>
+
+<h3>10.6 Quality checklist &amp; honest numbers</h3>
+<table>
+<tr><th>Check</th><th>Target</th><th>Current rig</th></tr>
+<tr><td>Intrinsics RMS</td><td>&lt; 0.3 px</td><td>0.181 (wrist) / 0.240 (scene) ✓</td></tr>
+<tr><td>Worst single view</td><td>&lt; 0.5 px</td><td>0.24 / 0.43 ✓</td></tr>
+<tr><td>Edge coverage</td><td>all 4 edges</td><td>gaps in session1 ⚠ (recapture when possible)</td></tr>
+<tr><td>Hand-eye board consistency</td><td>few mm / few °</td><td>10.1 mm / 2.53° ⚠ usable, not great</td></tr>
+<tr><td>Board-moved check</td><td>scatter ≈ 0</td><td>18.4 mm / 3.85° ⚠ suggests some drift/noise</td></tr>
+<tr><td>Top-camera workspace accuracy</td><td>&lt; 1 cm ideal</td><td>~2 cm at edges (live-verified vs wrist)</td></tr>
+<tr><td>verify_calib.py</td><td>0 errors</td><td>PASS ✓</td></tr>
+<tr><td>Held-out wrist-mount validation</td><td>within grasp tolerance</td><td>open item (handoff)</td></tr>
+</table>
+<ul>
+  <li><b>Recalibrate when:</b> Station motor ranges/servo offsets change (auto-calibration or "reset calibration"), the wrist mount is touched, the scene camera moves, or stream resolution changes.</li>
+  <li><b>Selection order</b> of the calibration store: <code>DESK_CALIB_PATH</code> → a <code>rig_calib.json</code> marked calibrated → newest session camera calibration → nominal template. To deploy several measurements together, assemble them in the one active file (the export script does this).</li>
+  <li><b>Hand data to teammates correctly:</b> copy <code>samples.json</code> <i>and its JPEGs together</i>, plus intrinsics and the joint mapping used.</li>
+</ul>
+
+<h3>10.7 Calibration troubleshooting</h3>
+<table>
+<tr><th>Symptom</th><th>Likely parameter</th><th>Fix</th></tr>
+<tr><td>Top-camera positions off by a constant shift/rotation everywhere</td><td><code>T_world_cam_top</code> stale or flipped</td><td>Re-run scene solve; check <code>T_A_B</code> direction; verify overlay</td></tr>
+<tr><td>Accurate in image centre, misses at edges</td><td><code>dist</code> / edge coverage / resolution mismatch</td><td>Recapture intrinsics with full edge coverage at the streamed resolution</td></tr>
+<tr><td>Wrist projections drift as the arm moves</td><td><code>T_ee_cam_wrist</code> or <code>joint_zero_ticks</code></td><td>Re-fit hand-eye + zeros (<code>fit_joint_offsets.py</code>)</td></tr>
+<tr><td>IK returns a solution, arm misses by a fixed offset</td><td>zeros/signs mismatch</td><td>Verify signs by jogging; re-fit zeros; check URDF-vs-range bounds overlap</td></tr>
+<tr><td>Arm moves the wrong way</td><td><code>joint_signs</code></td><td>Flip the offending sign; re-verify with a small jog</td></tr>
+<tr><td>verify_calib: R[2,2] ≥ 0 warning</td><td>extrinsics convention flipped</td><td>Optical +Z must point down for the top cam; re-solve, don't hand-negate</td></tr>
+<tr><td>H_table vs ray-plane &gt; 25 mm warning</td><td>table/camera moved</td><td><code>reanchor_plane.py</code> (fast) or full scene re-solve</td></tr>
+<tr><td>grasp always holding=False on a good grip</td><td><code>close_ticks</code> / creep steps</td><td>Re-measure gripper ticks; repeat close commands (creep limit)</td></tr>
+<tr><td>Stereo depth disagrees with scene projection</td><td>wrist mount / zeros / glossy target</td><td>Re-fit; matte the target; use the sweep (<code>wrist_stereo_sweep.py</code>) which has fallback slides</td></tr>
+<tr><td>Capture window never shows READY</td><td>stale streams / wrong bus / pose not still</td><td>Read joint/video ages in the overlay; check bus &amp; camera IDs; hold still through the keypress</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════ 11. SAFETY ═══════════════════ -->
+<section id="safety">
+<h2>11. Safety — the layers that keep the arm (and your desk) alive</h2>
+<h3>Operator rules (from AGENTS.md — never skip)</h3>
+<ol>
+  <li>Always start with <code>observe()</code> — verify <code>link.rx_age_ms</code>, both cameras, and the bridge type.</li>
+  <li>Register tabletop obstacles with <code>update_scene_obstacle()</code> <b>before</b> moving.</li>
+  <li>Use the IK/pose pipeline (<code>solve_ik → move_joint</code>, composites) — never blind raw-tick guesses.</li>
+  <li><code>move_flange</code> / <code>plan_and_move</code> / <code>sweep_aside</code> / <code>heading_out</code> / <code>hive_sort</code> are <b>dry runs unless <code>execute=True</code></b>.</li>
+  <li>Anything shifts or stalls → <code>estop()</code> immediately, then re-<code>observe()</code>.</li>
+</ol>
+<h3>Software safeguards (implemented, tested)</h3>
+<table>
+<tr><th>Layer</th><th>Mechanism</th></tr>
+<tr><td>Bridge</td><td>Safe-start torque (GoalPosition=PresentPosition before enable), speed/accel caps, per-call creep clamp (<code>ROBOT_MAX_STEP_TICKS</code>), calibrated range clamp, stale-telemetry motion lockout (10 s), stream supervisor auto-resubscribe (8 s silence), E-stop holds position without cutting torque.</td></tr>
+<tr><td>Planning</td><td>TRAC-IK FK-verified (≤0.5 mm / 0.3°); joint-limit validation; table clearance 5 mm + 3 mm sag; MuJoCo collision + shoulder gravity-moment preflight with explicit torque budget; min-jerk timing; per-leg lag checks while streaming.</td></tr>
+<tr><td>Reflex (Robo-Jev)</td><td>Deterministic &lt;150 ms CPU checks independent of the LLM: target shifted/vanished, grasp insecure, tipping risk, path blocked → <code>bridge.abort(source="reflex")</code> mid-trajectory. Arm a watch with <code>robo_jev_arm_watch</code>; recover via <code>observe()</code> → <code>robo_jev_guard</code>. A reflex stop is not cleared by observing; guarded recovery cannot clear a manual E-stop.</td></tr>
+<tr><td>Concurrency</td><td>All motion tools serialize through one asyncio lock; concurrent motion raises; estop-in-progress blocks new motion.</td></tr>
+</table>
+<div class="danger"><b>None of this replaces a physical emergency stop or supervised first runs.</b> Keep a hand near the power switch for any new motion. A simulation torque budget is not a hardware rating.</div>
+</section>
+
+<!-- ═══════════════════ 12. TROUBLE ═══════════════════ -->
+<section id="trouble">
+<h2>12. Troubleshooting &amp; known limitations</h2>
+<h3>Common gotchas</h3>
+<table>
+<tr><th>Symptom</th><th>Cause / fix</th></tr>
+<tr><td>Commands "succeed" but nothing moves</td><td>You're on the mock: <code>STATION_HOST</code> empty. Check <code>observe().link.bridge</code>. (§2)</td></tr>
+<tr><td>3 test_sightings failures under pytest</td><td>Live <code>.env</code> leaking into tests. Fixed via <code>DESK_NO_DOTENV=1</code> in <code>tests/conftest.py</code>; prefix runs with it if on an older checkout.</td></tr>
+<tr><td>Motion refused: "Telemetry stale" / "Another motion operation is running"</td><td>Station dropped streams (supervisor resubscribes after 8 s) or a concurrent motion tool. Wait for link health; don't parallelize motion calls.</td></tr>
+<tr><td>Gripper only half-closes in one command</td><td>Creep limit per call. Repeat <code>grasp()</code> steps; reconcile <code>ROBOT_MAX_STEP_TICKS</code> (.env 250 vs code default 400).</td></tr>
+<tr><td><code>aim_wrist</code> can't find a viewing pose</td><td>Target too close to the base; jaws occlude the wrist view. Known limitation — reposition target or use the top-camera path.</td></tr>
+<tr><td>Stereo returns no matches</td><td>Glossy/shadowed/textureless objects. Matte spray or textured background; the sweep script has fallback slide directions.</td></tr>
+<tr><td>Camera IDs wrong after replug</td><td>Re-run <code>probe_station.py</code>, update <code>.env</code> / rig hardware block.</td></tr>
+<tr><td>Managed Python unavailable offline</td><td>The handoff noted this on some hosts; <code>uv python install 3.12</code> once online, or use the existing <code>.venv</code>.</td></tr>
+</table>
+<h3>Open items (honest status)</h3>
+<ul>
+  <li><b>Live end-to-end pick-and-place</b> of the earbuds case not yet completed (see <code>robot_setup.md</code> run log): aim-pose failures near base, jaw occlusion, glossy-object stereo, gripper creep, one 60 s joint stall.</li>
+  <li><b>Grip detection</b> is position-only — can't distinguish a stalled jaw from a held object; needs current/gap-change sensing.</li>
+  <li><b>Held-out wrist-mount accuracy</b> on the physical rig not yet demonstrated (synthetic 12-pose recovery works).</li>
+  <li><b>Top-camera edge accuracy</b> ~2 cm; wrist ROI check relaxed to 80 px to compensate.</li>
+  <li><code>heading_out</code> / <code>hive_sort</code> execution is mock-only by design — not calibrated for physical tiles/keys.</li>
+  <li>The "Verified Status" table in <code>docs/technical-documentation.md</code> is stale (it lists two failures that now pass — re-verified for this guide).</li>
+</ul>
+</section>
+
+<!-- ═══════════════════ 13. DOCS ═══════════════════ -->
+<section id="docs">
+<h2>13. Documentation map — where to read next</h2>
+<table>
+<tr><th>Document</th><th>Read it for</th></tr>
+<tr><td><code>AGENTS.md</code> / <code>CLAUDE.md</code></td><td>The operator rules every agent must follow (short, essential).</td></tr>
+<tr><td><code>docs/ARCHITECTURE.md</code></td><td>Network topology, prompt→motion flow, example agent prompts, mermaid diagrams.</td></tr>
+<tr><td><code>docs/technical-documentation.md</code></td><td>The deep reference: every technique (min-jerk, gravity FF, tolerant grasp, stereo, hand-eye, Robo-Jev), tool groups, workflows. §8 status table is stale — trust <a href="#verify">§3</a> here.</td></tr>
+<tr><td><code>calib/README.md</code></td><td>The calibration contract + regeneration commands (condensed in <a href="#calib">§10</a>).</td></tr>
+<tr><td><code>docs/desk-core-handoff.md</code></td><td>Hand-eye capture procedure, READY gate details, what's on disk, earlier snapshot.</td></tr>
+<tr><td><code>docs/hive-sorting.md</code> / <code>hive-handover.md</code></td><td>Hive demo usage + the full design handover with verified/log/proposed labels.</td></tr>
+<tr><td><code>robot_setup.md</code></td><td>The 2026-11-22 live-session run log — what actually happened on hardware.</td></tr>
+<tr><td><code>order.md</code></td><td>Pick-and-place stage order used by main_control.</td></tr>
+<tr><td><code>pose_estimation.md</code> / <code>epipolar.md</code></td><td>Stereo/grasp-pose math notes and epipolar geometry derivations.</td></tr>
+<tr><td><code>docs/motion/</code>, <code>docs/datasets/</code></td><td>Motion tuning notes and dataset documentation.</td></tr>
+<tr><td><code>docs/tui-linux.md</code></td><td>Linux terminal/TUI rendering setup.</td></tr>
+<tr><td><code>hardware/elrobot/README.md</code></td><td>Printing &amp; assembling the arm; URDF + STLs in <code>simulation/</code>.</td></tr>
+<tr><td><code>software/station/bin/station/README.md</code></td><td>Running the Station runtime itself (drivers, queues, web viewer).</td></tr>
+<tr><td><code>software/ai/smolvla_py/</code></td><td>Imitation-learning track: train + deploy a SmolVLA policy on the SO-101.</td></tr>
+</table>
+<div class="note"><b>Suggested learning path:</b> guided tour (§5) → mcp_tui free play (§6) → read ARCHITECTURE.md → pick one subsystem in the explorer (§7) and run its script → calibration deep-dive (§10) before touching the real rig → technical-documentation.md for the math.</div>
+</section>
+
+</main>
+</div>
+
+<script>
+/* ── data ─────────────────────────────────────────────── */
+const TOOLS = {"aim_wrist": {"desc": "Plan a wrist viewing pose from XYZ or localize_3d's world field. Pass execute=True to move.", "schema": {"properties": {"target_base_m": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"additionalProperties": {"type": "number"}, "type": "object"}]}, "execute": {"default": false, "type": "boolean"}}, "required": ["target_base_m"], "type": "object", "additionalProperties": false}}, "capture_wrist_stereo": {"desc": "Plan one sweep at the target. Pass execute=True to capture both views and receive a capture_id.", "schema": {"properties": {"target_base_m": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"additionalProperties": {"type": "number"}, "type": "object"}]}, "execute": {"default": false, "type": "boolean"}}, "required": ["target_base_m"], "type": "object", "additionalProperties": false}}, "detect_requested_object": {"desc": "Detect a named object in the top view and return a coarse target in base_link for aim_wrist.", "schema": {"properties": {"query": {"type": "string"}, "provider": {"default": "auto", "type": "string"}}, "required": ["query"], "type": "object", "additionalProperties": false}}, "estimate_grasp_pose": {"desc": "Convert the estimated object surface into an IK target using measured grasp tool calibration.", "schema": {"properties": {"capture_id": {"type": "string"}, "tool": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "default": null}, "jaw_offset_deg": {"default": 90.0, "type": "number"}, "grasp_drop_m": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}}, "required": ["capture_id"], "type": "object", "additionalProperties": false}}, "estimate_wrist_depth": {"desc": "Triangulate a captured wrist sweep. ROI is [x, y, width, height] in image A. Dense output is optional.", "schema": {"properties": {"capture_id": {"type": "string"}, "roi": {"anyOf": [{"items": {"type": "integer"}, "type": "array"}, {"type": "null"}], "default": null}, "build_cloud": {"default": false, "type": "boolean"}}, "required": ["capture_id"], "type": "object", "additionalProperties": false}}, "estop": {"desc": "Emergency stop: freeze every motor immediately at its current encoder reading (or cut torque if stale).", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "execute_sequence": {"desc": "Execute a composite multi-tool pipeline in one MCP call with $var bindings across steps.\n\nExample step: {\"tool\": \"solve_ik\", \"args\": {\"x\": 0.25, \"y\": 0.0, \"z\": 0.05}, \"save_as\": \"q\"}\nNext step:    {\"tool\": \"move_joint\", \"args\": {\"joints\": \"$q\"}}", "schema": {"properties": {"steps": {"items": {"additionalProperties": true, "type": "object"}, "type": "array"}, "stop_on_false": {"default": true, "type": "boolean"}}, "required": ["steps"], "type": "object", "additionalProperties": false}}, "get_calib_status": {"desc": "Inspect active calibration files, Pink IK backend availability, and registered obstacles.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "get_frame": {"desc": "Fetch a camera JPEG and RGB matrix reference; show_overlay draws X-Ray on the top view. log_frame=False skips the replay log (live previews).", "schema": {"properties": {"camera": {"default": "top", "type": "string"}, "denoise": {"default": true, "type": "boolean"}, "as_matrix": {"default": false, "type": "boolean"}, "max_dim": {"default": 0, "type": "integer"}, "save_npy": {"default": true, "type": "boolean"}, "show_overlay": {"default": false, "type": "boolean"}, "log_frame": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "get_joint_angles": {"desc": "Return current joint angles [j_1, ..., j_7] in radians from live ST3215 telemetry.", "schema": {"properties": {"include_gripper": {"default": false, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "get_metric_depth": {"desc": "Estimate metric depth z (meters) at a 2D pixel coordinate in the specified camera.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "camera": {"default": "top", "type": "string"}, "q_rad": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"type": "null"}], "default": null}}, "required": ["x", "y"], "type": "object", "additionalProperties": false}}, "get_state": {"desc": "Read live motor positions (raw ticks + normalized + radians), limits, and currents.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "go_home": {"desc": "Move arm safely toward calibrated home / table-viewing pose (creep-stepped if far).", "schema": {"properties": {"look_at_table": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "grasp": {"desc": "Close gripper jaws and verify grasp via jaw encoder slack + motor current.", "schema": {"properties": {"close_ticks": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null}}, "type": "object", "additionalProperties": false}}, "heading_out": {"desc": "Detect mug and tray; preview or execute a collision-checked keys transfer in Station mock mode.", "schema": {"properties": {"execute": {"default": false, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "hive_sort": {"desc": "Plan cream/black Hive piles by insect. Execute only in mock mode, using its tile inventory.\n\nFor a dry run from measured coordinates, pass tiles with x, y and base z in meters.\nUse insect=null for unreadable tiles. Without tiles, read the mock scene inventory.", "schema": {"properties": {"execute": {"default": false, "type": "boolean"}, "tiles": {"anyOf": [{"items": {"properties": {"name": {"type": "string"}, "color": {"type": "string"}, "insect": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"default": 0.0, "type": "number"}}, "required": ["name", "color", "insect", "x", "y"], "type": "object"}, "type": "array"}, {"type": "null"}], "default": null}}, "type": "object", "additionalProperties": false}}, "localize_3d": {"desc": "Localize a named object, or omit the query to scan all visible objects from the overhead camera.\n\nA scene scan uses the newest frame without denoising, returns detections and its reference,\nand skips an already scanned frame\nwhen after_frame_ref is supplied. Depth uses the table plane unless z_m is given.", "schema": {"properties": {"query": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}, "camera": {"default": "top", "type": "string"}, "z_m": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "use_gemini": {"default": true, "type": "boolean"}, "denoise": {"default": true, "type": "boolean"}, "timeout_s": {"default": 6.0, "type": "number"}, "provider": {"default": "auto", "type": "string"}, "model": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}, "after_frame_ref": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}}, "type": "object", "additionalProperties": false}}, "master_pick_place": {"desc": "Find an object, estimate its grasp from wrist stereo, and place at saved X. Dry run unless execute=True.", "schema": {"properties": {"query": {"type": "string"}, "execute": {"default": false, "type": "boolean"}, "tool": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "default": null}, "obstacles": {"anyOf": [{"items": {"additionalProperties": true, "type": "object"}, "type": "array"}, {"type": "null"}], "default": null}, "provider": {"default": "auto", "type": "string"}, "build_cloud": {"default": false, "type": "boolean"}, "return_home": {"default": true, "type": "boolean"}}, "required": ["query"], "type": "object", "additionalProperties": false}}, "measure_graspability": {"desc": "Check the captured object's footprint against the measured jaw opening in millimeters.", "schema": {"properties": {"capture_id": {"type": "string"}, "jaw_opening_mm": {"type": "number"}, "clearance_mm": {"default": 2.0, "type": "number"}}, "required": ["capture_id", "jaw_opening_mm"], "type": "object", "additionalProperties": false}}, "mock_add_object": {"desc": "Add a synthetic 3D object in meters. Use shape='hive_tile' and set insect for a Hive tile.", "schema": {"properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"default": 0.0, "type": "number"}, "color": {"default": "blue", "type": "string"}, "shape": {"default": "cube", "type": "string"}, "radius_m": {"default": 0.025, "type": "number"}, "insect": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}}, "required": ["name", "x", "y"], "type": "object", "additionalProperties": false}}, "mock_reset_scene": {"desc": "Reset the synthetic 3D tabletop scene in --mock mode.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "mock_scene_state": {"desc": "Return ground-truth 3D positions of synthetic objects and end-effector in --mock mode.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "move_flange": {"desc": "Move the gripper flange relative to its current pose along a straight line, smoothly (TRAC-IK).\n\nTranslation is in base_link (cm); rotation (deg, x-y-z order) is about the flange origin, using the\nflange's own axes (rot_frame=\"flange\", flange +Y is the gripper axis) or base_link axes (\"base\").\nDry run by default: returns the plan. execute=True streams a minimum-jerk trajectory and holds\nposition on tracking lag. Refuses plans that leave the motor ranges, flip configuration or come\nwithin floor_cm of the table. correct=True closes the loop at the end, offsetting joint targets until\ngravity-loaded joints actually reach the planned pose. Pace settings are bounded (max 6 cm/s, 90 deg/s\njoint speed, lag limit 120 ticks, min duration 1 s) and only one move_flange runs at a time.", "schema": {"properties": {"dx_cm": {"default": 0.0, "type": "number"}, "dy_cm": {"default": 0.0, "type": "number"}, "dz_cm": {"default": 0.0, "type": "number"}, "rx_deg": {"default": 0.0, "type": "number"}, "ry_deg": {"default": 0.0, "type": "number"}, "rz_deg": {"default": 0.0, "type": "number"}, "rot_frame": {"default": "flange", "type": "string"}, "execute": {"default": false, "type": "boolean"}, "speed_cm_s": {"default": 1.0, "type": "number"}, "rot_speed_deg_s": {"default": 10.0, "type": "number"}, "joint_speed_deg_s": {"default": 20.0, "type": "number"}, "floor_cm": {"default": 8.0, "type": "number"}, "min_duration_s": {"default": 2.0, "type": "number"}, "lag_limit_ticks": {"default": 80, "type": "integer"}, "correct": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "move_joint": {"desc": "Move arm to target joint angles [j_1, ..., j_7] (radians) in one smooth minimum-jerk stream. Returns True on arrival.", "schema": {"properties": {"joints": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"type": "null"}], "default": null}, "j_1": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_2": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_3": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_4": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_5": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_6": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "j_7": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "wait": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "move_joints": {"desc": "Move joints to target raw encoder ticks (clamped to calibrated range & max_step per call).", "schema": {"properties": {"targets": {"additionalProperties": {"type": "integer"}, "type": "object"}, "max_step": {"default": 400, "type": "integer"}, "wait": {"default": true, "type": "boolean"}}, "required": ["targets"], "type": "object", "additionalProperties": false}}, "move_to_drop": {"desc": "Move to the drop pose above the saved X using joint_ticks in calib/drop_location.json (no IK).\n\nThe joint path is checked against the table for the jaw geometry before streaming. The gripper is not\nopened; call release() afterwards to drop the object.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "move_to_home": {"desc": "Move the arm straight to the saved \"home\" joint ticks in calib/fixed_positions.json.\n\nNo IK and no trajectory planning: arm joints are stepped toward the stored ticks, at most ``max_step``\nticks per command, until every joint is within 40 ticks of home or ``timeout_s`` runs out. Joints move\nindependently, so the path between poses is not collision-checked. The gripper is left as it is.", "schema": {"properties": {"max_step": {"default": 400, "type": "integer"}, "timeout_s": {"default": 30.0, "type": "number"}}, "type": "object", "additionalProperties": false}}, "move_to_pose": {"desc": "Move to a metric target position and xyzw orientation quaternion.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.0, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 1.0, "type": "number"}}, "required": ["x", "y", "z"], "type": "object", "additionalProperties": false}}, "observe": {"desc": "Inspect camera feed(s) ('top', or 'wrist' = gripper eye-in-hand; there is no separate wrist camera) and live ST3215 joint telemetry in one round-trip.", "schema": {"properties": {"views": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}], "default": null}, "denoise": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "pick_at": {"desc": "Composite pick: open jaws -> hover above -> descend -> grasp_with_verify -> retract cleanly.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.7071067811865476, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 0.7071067811865476, "type": "number"}, "approach_dz": {"default": 0.06, "type": "number"}}, "required": ["x", "y", "z"], "type": "object", "additionalProperties": false}}, "pick_pixel": {"desc": "Composite vision-to-grasp: pixel (x, y) -> get_metric_depth -> pixel_to_world -> pick_at.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "camera": {"default": "top", "type": "string"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.7071067811865476, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 0.7071067811865476, "type": "number"}}, "required": ["x", "y"], "type": "object", "additionalProperties": false}}, "pixel_to_world": {"desc": "Project 2D image pixel (x, y) into 3D metric (x, y, z) meters in robot base frame.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z_m": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "camera": {"default": "top", "type": "string"}, "q_rad": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"type": "null"}], "default": null}}, "required": ["x", "y"], "type": "object", "additionalProperties": false}}, "place_at": {"desc": "Composite place: hover above tray/drop -> lower -> release jaws -> retract -> return to resting pose.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.7071067811865476, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 0.7071067811865476, "type": "number"}, "retract_dz": {"default": 0.06, "type": "number"}, "retract_home": {"default": true, "type": "boolean"}}, "required": ["x", "y", "z"], "type": "object", "additionalProperties": false}}, "plan_and_move": {"desc": "Preflight a flange pose in MuJoCo. Live execution requires aligned, unloaded ElRobot hardware.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "shoulder_torque_limit_nm": {"type": "number"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.0, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 1.0, "type": "number"}, "execute": {"default": false, "type": "boolean"}}, "required": ["x", "y", "z", "shoulder_torque_limit_nm"], "type": "object", "additionalProperties": false}}, "plan_command": {"desc": "Route a natural-language command with Jev: returns an execute_sequence plan for pick/place/home templates, or a non-motion route. Dry run; never moves the arm.", "schema": {"properties": {"command": {"type": "string"}}, "required": ["command"], "type": "object", "additionalProperties": false}}, "plan_tolerant_grasp": {"desc": "Plan grasp and hover joints for a captured object after estimate_wrist_depth. Used by master_pick_place.\n\nThe wide jaws self-centre the object, so the jaw tips may sit off-centre along the closing axis and the jaw\nheading may deviate within the slack the measured footprint allows. Returns ``q_hover`` and ``q_contact``\njoint angles plus the flange ``ik_target``. Planning only, the arm does not move.", "schema": {"properties": {"capture_id": {"type": "string"}, "tool": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "default": null}}, "required": ["capture_id"], "type": "object", "additionalProperties": false}}, "reanchor_plane": {"desc": "Fast <60s tabletop re-anchor: fit 4+ point planar homography H_table, save to rig_calib.json, and hot-reload.\n\nPass 4+ overhead camera pixels [[u, v], ...] and tabletop world coordinates [[x, y], ...] (meters),\nor omit world_points to reuse previously saved table_anchors. Pass clear=True to remove H_table.", "schema": {"properties": {"pixel_points": {"anyOf": [{"items": {"items": {"type": "number"}, "type": "array"}, "type": "array"}, {"type": "null"}], "default": null}, "world_points": {"anyOf": [{"items": {"items": {"type": "number"}, "type": "array"}, "type": "array"}, {"type": "null"}], "default": null}, "z_table": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "max_error_cm": {"default": 1.0, "type": "number"}, "allow_high_error": {"default": false, "type": "boolean"}, "clear": {"default": false, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "release": {"desc": "Open gripper jaws to calibrated open limit.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "reload_config": {"desc": "Hot-reload calib/rig_calib.json and the Pink IK module without restarting the MCP server.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "retract_to_hover": {"desc": "After closing the jaws on the object, move back to the hover from the last plan_tolerant_grasp.\n\nRuns through the controller's checked joint path (table clearance for the jaw geometry) and then verifies\nthe gripper still holds. Call before move_to_drop.", "schema": {"properties": {}, "type": "object", "additionalProperties": false}}, "robo_jev_arm_watch": {"desc": "Arm a camera crop around the localized target before a reach. Use the same query for both cameras.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "query": {"default": "target", "type": "string"}, "camera": {"default": "top", "type": "string"}, "depth_m": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}}, "required": ["x", "y"], "type": "object", "additionalProperties": false}}, "robo_jev_check": {"desc": "Run Robo-Jev <150 ms reflex checks (`target_shifted`, `path_clear`, `will_tip`, `grasp_secure`).", "schema": {"properties": {"camera": {"default": "top", "type": "string"}, "target_x": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "target_y": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "abort_on_hazard": {"default": true, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "robo_jev_guard": {"desc": "Pause on obstacle until clear & resume; recalibrate on target shift if inside safe bounds.", "schema": {"properties": {"query": {"default": "keys", "type": "string"}, "target_x": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "target_y": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}, "camera": {"default": "top", "type": "string"}, "obstacle_wait_timeout_s": {"default": 8.0, "type": "number"}, "use_gemini": {"default": false, "type": "boolean"}}, "type": "object", "additionalProperties": false}}, "servo_align_wrist": {"desc": "Move at the current hover height to center a flat colored marker and align the jaws across its long axis.\n\nStart with the marker isolated and already near the wrist image center, gripper open and pointing down.\nThis moves the arm but does not descend or grasp. The effective position tolerance is capped below 1 mm.\nLarge initial yaw errors get a pre-rotation before the 1.5 s fine-alignment budget.", "schema": {"properties": {"tol_mm": {"default": 1.5, "type": "number"}}, "type": "object", "additionalProperties": false}}, "set_torque": {"desc": "Safely enable or disable motor torque (writes Goal=Present + speed/accel caps first).", "schema": {"properties": {"enable": {"type": "boolean"}}, "required": ["enable"], "type": "object", "additionalProperties": false}}, "solve_ik": {"desc": "Solve a metric flange pose (xyzw). Supply a shoulder torque limit to use MuJoCo IK.", "schema": {"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "qx": {"default": 0.0, "type": "number"}, "qy": {"default": 0.0, "type": "number"}, "qz": {"default": 0.0, "type": "number"}, "qw": {"default": 1.0, "type": "number"}, "seed_joints_rad": {"anyOf": [{"items": {"type": "number"}, "type": "array"}, {"type": "null"}], "default": null}, "shoulder_torque_limit_nm": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": null}}, "required": ["x", "y", "z"], "type": "object", "additionalProperties": false}}, "speak_status": {"desc": "Speak a short status cue over the portable speaker (non-blocking TTS).", "schema": {"properties": {"text": {"type": "string"}}, "required": ["text"], "type": "object", "additionalProperties": false}}, "sweep_aside": {"desc": "Push a pen or marker sideways with the open gripper, without grasping it.\n\nProvide the jaw-tip midpoint's start/end XY in base_link meters and the\nlowest jaw's clearance z_mm above the calibrated desk/mat surface. Start\njust behind the object, end in the side pen zone, and register obstacles\nother than the intended push target. Preview with execute=False (default),\nthen execute with an empty open gripper and re-observe the object's location.", "schema": {"properties": {"start_xy": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "end_xy": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "z_mm": {"type": "number"}, "execute": {"default": false, "type": "boolean"}, "shoulder_torque_limit_nm": {"default": 0.6, "type": "number"}}, "required": ["start_xy", "end_xy", "z_mm"], "type": "object", "additionalProperties": false}}, "update_scene_obstacle": {"desc": "Register or remove a 3D obstacle (e.g. mug, departure_tray) for IK/planner collision checks.", "schema": {"properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"default": 0.05, "type": "number"}, "shape": {"default": "cylinder", "type": "string"}, "radius_m": {"default": 0.045, "type": "number"}, "height_m": {"default": 0.1, "type": "number"}, "remove": {"default": false, "type": "boolean"}, "size_xyz": {"anyOf": [{"maxItems": 3, "minItems": 3, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"}, {"type": "null"}], "default": null}}, "required": ["name", "x", "y"], "type": "object", "additionalProperties": false}}};
+
+const TOOL_GROUPS = {
+  observe:"READ", get_state:"READ", get_joint_angles:"READ", get_frame:"READ", get_calib_status:"READ", reload_config:"READ",
+  localize_3d:"VISION", detect_requested_object:"VISION",
+  pixel_to_world:"GEOM", get_metric_depth:"GEOM", reanchor_plane:"GEOM",
+  solve_ik:"PLAN", update_scene_obstacle:"PLAN", plan_command:"PLAN", plan_tolerant_grasp:"PLAN",
+  estimate_grasp_pose:"PLAN", measure_graspability:"PLAN", estimate_wrist_depth:"PLAN",
+  move_joints:"MOTION", move_joint:"MOTION", go_home:"MOTION", move_to_home:"MOTION", move_to_pose:"MOTION",
+  move_to_drop:"MOTION", retract_to_hover:"MOTION", pick_at:"MOTION", place_at:"MOTION", pick_pixel:"MOTION",
+  execute_sequence:"MOTION", move_flange:"MOTION", plan_and_move:"MOTION", sweep_aside:"MOTION", aim_wrist:"MOTION",
+  capture_wrist_stereo:"MOTION", servo_align_wrist:"MOTION", master_pick_place:"MOTION", hive_sort:"MOTION", heading_out:"MOTION",
+  grasp:"GRIP", release:"GRIP",
+  estop:"SAFETY", set_torque:"SAFETY", robo_jev_arm_watch:"SAFETY", robo_jev_check:"SAFETY", robo_jev_guard:"SAFETY",
+  speak_status:"AUDIO",
+  mock_add_object:"MOCK", mock_scene_state:"MOCK", mock_reset_scene:"MOCK"
+};
+const GROUP_COLORS = {READ:"b-green",VISION:"b-cyan",GEOM:"b-cyan",PLAN:"b-purple",MOTION:"b-red",GRIP:"b-yellow",SAFETY:"b-yellow",AUDIO:"b-cyan",MOCK:"b-dim"};
+
+const COMPONENTS = [
+ // category, name, path, desc, try
+ ["Bridge & platform","Station bridge","desk_core/station_bridge.py","Live + mock bridges behind one interface. Telemetry supervisor, auto-resubscribe, safe-start torque, creep clamp, range clamp, freshness gate, grip-slack detection, synthetic desk scene renderer.","uv run python scripts/test_reconnect.py"],
+ ["Bridge & platform","Interfaces","desk_core/interfaces.py","Shared datatypes and Protocol contracts (RobotState, MotorState, bridge protocol).","read the source"],
+ ["Bridge & platform","NormaCore Station","software/station/","The real-time runtime: ST3215 drivers, USB video, NormFS queues, inference pipeline, web viewer. Single binary.","scripts/run_station.sh  (rig host)"],
+ ["Bridge & platform","ElRobot hardware","hardware/elrobot/","3D-printed 7+1 DoF arm. simulation/elrobot_follower.urdf + STLs are the model used by FK, IK and MuJoCo.","open hardware/elrobot/README.md"],
+ ["Bridge & platform","Gremlin SDK","shared/gremlin_go/ · shared/gremlin_py/","High-performance protobuf SDK + codegen used across the station/driver stack.","make protobuf"],
+ ["MCP & agents","MCP server","desk_core/mcp_server.py","FastMCP server: 49 tools + 2 prompt skills, motion lock, run logging. The surface every agent calls.","uv run python scripts/mcp_smoke.py"],
+ ["MCP & agents","MainControl","desk_core/main_control.py","Numbered 9-stage object-to-X workflow shared by MCP tools and CLI (observe→detect→aim→stereo→grasp→pick→place→home).","uv run python -m desk_core.main_control \"red block\""],
+ ["MCP & agents","Command planner","desk_core/command_planner.py","Routes natural-language commands to fixed motion templates or non-motion paths (plan_command tool).","mcp_tui → plan_command"],
+ ["MCP & agents","LLM plugins","desk_core/llm_plugins.py","Vision-only provider registry (Gemini/Claude/OpenAI-compatible), 0600 keystore, voice record/transcribe, multimodal agent loop.","agent_tui Ctrl+K"],
+ ["MCP & agents","Jev client","desk_core/jev_client.py","Minimal TypeSafe Jev (System One) HTTP client — typed judgments/probabilities for programmable common sense.","set TYPE_SAFE_API_KEY"],
+ ["Kinematics","IK adapter","desk_core/ik_adapter.py","Backend selection: PINK_IK_URL HTTP → TRAC-IK → local Pink module. The single entry point for solve_ik.","mcp_tui → solve_ik"],
+ ["Kinematics","TRAC-IK","desk_core/ik_tracik.py","pytracik solver bounded by live motor ranges; FK-verified (≤0.5 mm / ≤0.3°) before returning. 100% test coverage.","uv run pytest tests/test_ik_tracik.py"],
+ ["Kinematics","Pink IK","desk_core/ik_pink.py · ik.py","Pinocchio/Pink damped-least-squares IK; ElRobot model with table collision box and self-collision margin.","uv run pytest tests/test_ik_mujoco.py"],
+ ["Kinematics","MuJoCo preflight","desk_core/ik_mujoco.py","Sim-Before-Steel: collision-checks flange paths against URDF geometry + registered obstacles + shoulder gravity-moment budget before any live command.","mcp_tui → plan_and_move (dry run)"],
+ ["Kinematics","URDF FK","desk_core/urdf_fk.py","Pure-NumPy forward kinematics parsed straight from the URDF XML. Powers wrist-camera pose and IK verification.","uv run python scripts/verify_calib.py"],
+ ["Motion & grasp","Motion","desk_core/motion.py","Smooth Cartesian flange moves: straight-line paths sampled through TRAC-IK, minimum-jerk timing, gravity+friction feed-forward, end-pose correction, streaming with lag checks. 98% coverage.","uv run python scripts/move_flange.py --mock"],
+ ["Motion & grasp","Tolerant grasp","desk_core/tolerant_grasp.py","Exploits wide self-centring jaws: dead-zone least-squares IK inside grasp tolerances, jaw collision boxes kept 8 mm above the table.","uv run pytest tests/test_motion.py"],
+ ["Motion & grasp","Gravity FF fit","scripts/fit_gravity_ff.py","Refits per-joint gravity/friction feed-forward gains (calib/gravity_ff.json) after payload changes.","uv run python scripts/fit_gravity_ff.py --help"],
+ ["Motion & grasp","Infinity trace","scripts/trace_infinity.py · plot_trace.py","Trace an infinity curve with the gripper tip; plot measured vs planned path — the motion-quality feeler.","uv run python scripts/trace_infinity.py --mock"],
+ ["Vision & stereo","Vision 3D","desk_core/vision_3d.py","Zero-shot localization: Gemini/Claude/OpenAI vision models with Pydantic-parsed replies, plus HSV/contour OpenCV fallback that masks the orange servo horns.","mcp_tui → localize_3d (use_gemini:false)"],
+ ["Vision & stereo","Wrist stereo","desk_core/wrist_stereo.py","Sparse metric depth from two settled wrist images: feature matching, ray triangulation using FK camera poses, table-plane fit.","mcp_tui → capture_wrist_stereo → estimate_wrist_depth"],
+ ["Vision & stereo","Stereo sweep","desk_core/stereo_sweep.py","Kinematics-aware slide planning (parallax-sized, joint-swing-ranked), Sampson-refined relative pose, dense coloured clouds + PLY export.","uv run python scripts/wrist_stereo_sweep.py --help"],
+ ["Vision & stereo","Object measurement","desk_core/object_measurement.py","Segmentation (colour mask + GrabCut must agree) → table-aligned cuboid fit → gripper-fit check.","uv run python scripts/measure_object.py --help"],
+ ["Vision & stereo","Pose estimation","desk_core/pose_estimation.py","Tabletop grasp pose (centre, yaw, box) from calibrated wrist stereo and a target box.","see pose_estimation.md"],
+ ["Vision & stereo","Wrist IBVS","desk_core/wrist_ibvs.py","10 Hz local-CPU visual servo: centre the optical ray on a flat marker, jaws perpendicular to its long axis, MuJoCo-preflighted.","uv run python scripts/verify_wrist_ibvs.py"],
+ ["Vision & stereo","Homography","desk_core/homography.py","Planar 4/N-point tabletop homography fallback and fast re-anchor math.","uv run pytest tests/test_homography.py"],
+ ["Calibration","Calibration store","desk_core/calib_store.py","Loads the active calibration, tick↔rad conversion, undistorted camera rays, ray-plane metric depth, pixel_to_world, FK wiring. The geometry heart.","uv run python scripts/verify_calib.py"],
+ ["Calibration","Camera intrinsics","scripts/calibrate_cameras.py","V4L2 checkerboard capture (≥25 views, edge coverage report) + OpenCV intrinsics fit with RMS report card.","see §10.2 of this guide"],
+ ["Calibration","Hand-eye capture","scripts/capture_wrist_mount.py","READY-gated image+ticks capture from a manually posed follower; sends no motor commands.","see §10.4 step 2"],
+ ["Calibration","Hand-eye solve","scripts/calibrate_wrist_mount.py · fit_joint_offsets.py","Park hand-eye solve, or joint bundle adjustment of mount + board pose + servo zeros with leave-one-out validation.","see §10.4 step 3"],
+ ["Calibration","Scene-to-base","scripts/capture_scene_board.py · solve_scene_to_base.py · recover_scene_to_base.py","Fix the overhead camera in base_link via the shared fixed board; paired-view variants.","see §10.4 step 4"],
+ ["Calibration","Board integrity","scripts/check_board_moved.py · auto_board_origin.py","Detect board movement between sessions; auto-assign a consistent board origin pixel.","see §10.4 step 5"],
+ ["Calibration","Export & verify","scripts/export_rig_calib.py · verify_calib.py","Generate rig_calib.json from result files; sanity-check schema, SO(3), H_table agreement, zeros, wrist FK; live reprojection overlay.","uv run python scripts/verify_calib.py"],
+ ["Calibration","Fast re-anchor","scripts/reanchor_plane.py","<60 s 4-click tabletop homography rewrite when the scene camera gets nudged.","uv run python scripts/reanchor_plane.py --help"],
+ ["Calibration","Coin & board probes","scripts/measure_coin.py · recover_scene_camera_pose.py","Checkerboard-based measurement demos (coin ≈ 24.3 mm) and single-view camera pose recovery.","uv run python scripts/measure_coin.py --help"],
+ ["Safety","Robo-Jev","desk_core/robo_jev.py","<150 ms deterministic reflex gatekeeper: target shift/vanish, grasp security, tip risk, path clearance → abort mid-move.","uv run python scripts/test_robojev_dashboard.py"],
+ ["Safety","X-Ray overlay","desk_core/xray.py","Projects collision volumes + the certified green flange path into the top camera (Sim-Before-Steel visualization).","get_frame(show_overlay=True)"],
+ ["Observability & UI","Run log & replay","desk_core/runlog.py · scripts/replay_run.py","Every tool call + observe frames fsynced to runs/<UTC>/; replay any session call-by-call.","uv run python scripts/replay_run.py --latest"],
+ ["Observability & UI","Sightings","desk_core/sightings.py","Object-sighting history: NormFS queue primary, SQLite fallback; frame refs tie each sighting to its exact source frame.","uv run pytest tests/test_sightings.py"],
+ ["Observability & UI","Dashboard","desk_core/dashboard.py","Mission Control web UI: live feeds, telemetry, Robo-Jev meters, X-Ray toggle, E-stop, First-Light routine.","uv run python -m desk_core.dashboard"],
+ ["Observability & UI","Desk scan","desk_core/desk_scan.py","Periodic overhead scan recording every visible item into sightings; never moves the arm.","uv run python -m desk_core.desk_scan --interval 2 --provider opencv"],
+ ["Observability & UI","TTS","desk_core/tts.py","Non-blocking speaker cue queue (edge-tts neural / pyttsx3 fallback) for speak_status.","mcp_tui → speak_status"],
+ ["Observability & UI","TUIs","scripts/mcp_tui.py · agent_tui.py","Tool bench + voice/vision agent, both over real stdio MCP, both with headless self-tests.","uv run python scripts/mcp_tui.py --mock"],
+ ["Demos & learning","Hive sorting","desk_core/hive.py · docs/hive-*.md","Two-row, per-insect pile planning for 12 Hive tiles; mock execution with stacking model.","DESK_MOCK_HIVE_SEED=42 uv run python scripts/agent_tui.py --mock"],
+ ["Demos & learning","Heading out","desk_core/heading_out.py","Keys-to-tray transfer with full MuJoCo preflight incl. mock payload; X-Ray certified path.","DESK_MOCK_HEADING_OUT=1 uv run python scripts/agent_tui.py --mock"],
+ ["Demos & learning","SmolVLA","software/ai/smolvla_py/","Imitation-learning track: fine-tune and deploy a SmolVLA policy on the SO-101 (train / run_policy / merge_datasets).","see software/ai/smolvla_py/"],
+ ["Demos & learning","Station examples","software/station/examples/","SO-101 auto-calibration, remote teleop, arm2dog mirroring, dogzilla monitor — upstream patterns to learn from.","browse the directories"],
+ ["Onboarding","Guided tour","scripts/guided_tour.py","Narrated interactive pick-and-place on the synthetic desk — the fastest way to learn the whole loop.","uv run python scripts/guided_tour.py"],
+ ["Onboarding","Hardware probe","scripts/probe_station.py","Prints buses, motors, calibrated ranges; saves camera snapshots. First thing to run on a new rig.","uv run python scripts/probe_station.py"]
+];
+
+/* ── render components ────────────────────────────────── */
+const compGrid = document.getElementById("comp-grid");
+const compChips = document.getElementById("comp-chips");
+const cats = [...new Set(COMPONENTS.map(c=>c[0]))];
+let compCat = "All";
+function renderComps(){
+  const q = document.getElementById("comp-search").value.toLowerCase();
+  compGrid.innerHTML = "";
+  let n=0;
+  for(const [cat,name,path,desc,trycmd] of COMPONENTS){
+    if(compCat!=="All" && cat!==compCat) continue;
+    if(q && !(name+" "+path+" "+desc+" "+cat).toLowerCase().includes(q)) continue;
+    n++;
+    const d=document.createElement("div");
+    d.className="card";
+    d.innerHTML = `<h4>${name} <span class="badge b-dim">${cat}</span></h4>
+      <div class="path">${path}</div><p>${desc}</p>
+      <div class="try">▸ <code>${trycmd}</code></div>`;
+    compGrid.appendChild(d);
+  }
+  if(!n) compGrid.innerHTML = '<p class="sub">No components match.</p>';
+}
+compChips.innerHTML = ["All",...cats].map(c=>`<button data-cat="${c}" class="${c==='All'?'active':''}">${c}</button>`).join("");
+compChips.addEventListener("click",e=>{
+  if(e.target.tagName!=="BUTTON")return;
+  compCat=e.target.dataset.cat;
+  compChips.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b===e.target));
+  renderComps();
+});
+document.getElementById("comp-search").addEventListener("input",renderComps);
+renderComps();
+
+/* ── render tools ─────────────────────────────────────── */
+const toolList = document.getElementById("tool-list");
+const toolChips = document.getElementById("tool-chips");
+const groups = [...new Set(Object.values(TOOL_GROUPS))];
+let toolGroup = "All";
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function renderTools(){
+  const q = document.getElementById("tool-search").value.toLowerCase();
+  toolList.innerHTML="";
+  let n=0;
+  for(const [name,info] of Object.entries(TOOLS)){
+    const g = TOOL_GROUPS[name]||"OTHER";
+    if(toolGroup!=="All" && g!==toolGroup) continue;
+    if(q && !(name+" "+info.desc+" "+g).toLowerCase().includes(q)) continue;
+    n++;
+    const props = (info.schema&&info.schema.properties)||{};
+    const req = new Set((info.schema&&info.schema.required)||[]);
+    const params = Object.entries(props).map(([p,s])=>{
+      const t = s.type||(s.anyOf?s.anyOf.map(x=>x.type).filter(Boolean).join("|"):"");
+      const def = s.default!==undefined?` = ${JSON.stringify(s.default)}`:"";
+      return `<code>${esc(p)}${req.has(p)?"*":""}</code><span class="sub">:${esc(t)}${esc(def)}</span>`;
+    }).join(" &nbsp;·&nbsp; ") || '<span class="sub">no arguments</span>';
+    const d=document.createElement("details");
+    d.innerHTML=`<summary><code style="font-size:13.5px">${name}</code> &nbsp;<span class="badge ${GROUP_COLORS[g]||'b-dim'}">${g}</span></summary>
+      <div class="body"><p style="font-size:13.5px">${esc(info.desc)||'<i>no description</i>'}</p>
+      <p style="font-size:12.5px">${params}</p></div>`;
+    toolList.appendChild(d);
+  }
+  document.getElementById("tool-count").textContent = `${n} of ${Object.keys(TOOLS).length} shown · * = required`;
+  if(!n) toolList.innerHTML='<p class="sub">No tools match.</p>';
+}
+toolChips.innerHTML = ["All",...groups].map(g=>`<button data-g="${g}" class="${g==='All'?'active':''}">${g}</button>`).join("");
+toolChips.addEventListener("click",e=>{
+  if(e.target.tagName!=="BUTTON")return;
+  toolGroup=e.target.dataset.g;
+  toolChips.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b===e.target));
+  renderTools();
+});
+document.getElementById("tool-search").addEventListener("input",renderTools);
+renderTools();
+
+/* ── tabs ─────────────────────────────────────────────── */
+document.querySelectorAll(".tabs").forEach(tabs=>{
+  tabs.addEventListener("click",e=>{
+    if(e.target.tagName!=="BUTTON")return;
+    tabs.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b===e.target));
+    const panes = tabs.parentElement.querySelectorAll(":scope > .tabpane");
+    panes.forEach(p=>p.classList.toggle("active",p.id===e.target.dataset.tab));
+  });
+});
+
+/* ── copy buttons ─────────────────────────────────────── */
+document.querySelectorAll(".cmd").forEach(pre=>{
+  const b=document.createElement("button");
+  b.className="copy";b.textContent="copy";
+  b.onclick=()=>{
+    const txt=[...pre.childNodes].filter(n=>n.nodeType===3||(n.nodeType===1&&!n.classList.contains("copy"))).map(n=>n.textContent).join("").trim();
+    navigator.clipboard.writeText(txt).then(()=>{b.textContent="✓ copied";setTimeout(()=>b.textContent="copy",1400)});
+  };
+  pre.appendChild(b);
+});
+
+/* ── scrollspy ────────────────────────────────────────── */
+const links=[...document.querySelectorAll("nav a")];
+const obs=new IntersectionObserver(es=>{
+  es.forEach(e=>{
+    if(e.isIntersecting){
+      links.forEach(l=>l.classList.toggle("active",l.getAttribute("href")==="#"+e.target.id));
+    }
+  });
+},{rootMargin:"-20% 0px -70% 0px"});
+document.querySelectorAll("main section").forEach(s=>obs.observe(s));
+</script>
+</body>
+</html>
