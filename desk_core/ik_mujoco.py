@@ -130,7 +130,8 @@ class MuJoCoPlanner:
         for name, _, xyz, rotation in self._gripper_poses(self._gripper_source, open_fraction):
             body = self.model.body(name)
             body.pos[:] = xyz
-            body.quat[:] = rotation.as_quat(scalar_first=True)
+            x, y, z, w = rotation.as_quat()
+            body.quat[:] = (w, x, y, z)
         self._gripper_open_fraction = open_fraction
 
     @staticmethod
