@@ -4,6 +4,7 @@ import asyncio
 import math
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 
@@ -37,6 +38,7 @@ async def celebrate(
     if not isinstance(bridge, MockStationBridge):
         raise PlanningError("Fist bump is only enabled in Station mock")
     initial = await bridge.get_state()
+    initial = replace(initial, motors=[replace(motor) for motor in initial.motors])
     expected = initial.positions()
     motors = initial.motors
     gripper = motors[-1]

@@ -25,8 +25,11 @@ import json
 import logging
 import math
 import os
+import secrets
+import socket
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -194,7 +197,84 @@ async def get_frame_matrix(camera: str = "top", denoise: bool = True) -> np.ndar
     return _decode_rgb_matrix(jpeg)
 
 
-mcp = FastMCP("desk-core")
+def _station_scope() -> str:
+    """Which Station this process plans for; Mission Control only shows a plan made for its own Station."""
+    host = "" if os.environ.get("DESK_MOCK") == "1" else os.environ.get("STATION_HOST", "").strip()
+    if not host:
+        return "mock"
+    port = os.environ.get("STATION_PORT", "8888").strip() or "8888"
+    return f"live:{host}:{port}:{_calib.hardware_config().get('bus_serial') or ''}"
+
+
+def _xray_token_ok(given: str | None) -> bool:
+    token = os.environ.get("DASHBOARD_TOKEN", "").strip()
+    return not token or (given is not None and secrets.compare_digest(given.encode(), token.encode()))
+
+
+async def _xray_frame_response(request):
+    """Serve this process's annotated top frame to Mission Control (204 when it holds no scene or plan)."""
+    from starlette.responses import Response
+
+    from .xray import STATION_SCOPE_HEADER
+
+    if not _xray_token_ok(request.headers.get("x-dashboard-token")):
+        return Response(status_code=401)
+    headers = {STATION_SCOPE_HEADER: _station_scope(), "Cache-Control": "no-store"}
+    bridge = _bridge
+    if bridge is None or (not _obstacles and len(_overlay_path) < 2):
+        return Response(status_code=204, headers=headers)
+    jpeg = await bridge.get_frame("top", denoise=False)
+    return Response(_with_xray(bridge, jpeg), media_type="image/jpeg", headers=headers)
+
+
+def _bind_xray_socket(port: int) -> socket.socket | None:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("127.0.0.1", port))
+        sock.listen()
+    except OSError as exc:
+        sock.close()
+        _log.warning("X-Ray frame server not started on 127.0.0.1:%d (%s); Mission Control X-Ray will not show this process's plan", port, exc)
+        return None
+    return sock
+
+
+@asynccontextmanager
+async def _xray_server_lifespan(_server) -> AsyncIterator[dict]:
+    """Run the loopback X-Ray frame server beside the MCP transport, on the event loop that owns the bridge."""
+    import uvicorn
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    from .xray import XRAY_PATH, xray_port
+
+    port = xray_port()
+    sock = _bind_xray_socket(port) if port else None
+    if sock is None:
+        yield {}
+        return
+
+    class _QuietServer(uvicorn.Server):
+        def capture_signals(self):
+            return nullcontext()
+
+    app = Starlette(routes=[Route(XRAY_PATH, _xray_frame_response)])
+    # stdout carries the stdio MCP transport: no access log and no uvicorn log handlers.
+    server = _QuietServer(uvicorn.Config(app, log_config=None, access_log=False, lifespan="off"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        yield {}
+    finally:
+        server.should_exit = True
+        try:
+            await asyncio.wait_for(task, 5.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            task.cancel()
+        sock.close()
+
+
+mcp = FastMCP("desk-core", lifespan=_xray_server_lifespan)
 
 
 # =============================================================================
@@ -1899,8 +1979,11 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
     anchor = None
     while True:
         scene = bridge.get_mock_scene_state()
+        target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
+        if target_name is None:
+            return {**result, "problems": ["Target is not present in the mock scene"]}
         visible = bridge.get_mock_visible_objects()
-        found = next((name for name in visible if name.casefold() == label), None)
+        found = target_name if target_name in visible else None
         if found is not None:
             name = found
         else:
@@ -1914,12 +1997,11 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
                 remembered = last[0]
                 history = await store.list_sightings()
                 continue
-            target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
-            target_obj = scene["objects"].get(target_name)
+            target_obj = scene["objects"][target_name]
             cover = select_cover(
                 remembered, history, visible, _calib.z_table(),
-                target_radius_m=target_obj["radius_m"] if target_obj is not None else 0.0,
-                target_height_m=bridge._obj_height(target_name, target_obj) if target_obj is not None else 0.0,
+                target_radius_m=target_obj["radius_m"],
+                target_height_m=bridge._obj_height(target_name, target_obj),
             )
             if cover is None:
                 return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}

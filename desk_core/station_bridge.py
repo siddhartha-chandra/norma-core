@@ -26,7 +26,7 @@ import struct
 import sys
 import time
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -199,7 +199,7 @@ class StationBridge(Protocol):
 class MockStationBridge:
     """Zero-hardware tabletop simulation for parallel team development and offline tests."""
 
-    def __init__(self, num_joints: int | None = None):
+    def __init__(self, num_joints: int | None = None, *, use_env_scene: bool = True):
         if num_joints is None:
             num_joints = int(os.environ.get("ROBOT_NUM_MOTORS", "8"))
         self.num_joints = num_joints
@@ -223,9 +223,9 @@ class MockStationBridge:
         self._held_object: str | None = None
         self._held_riders: list[str] = []
         self._scene_objects: dict[str, dict[str, Any]] = {}
-        seed = os.environ.get("DESK_MOCK_HIVE_SEED")
+        seed = os.environ.get("DESK_MOCK_HIVE_SEED") if use_env_scene else None
         self._hive_seed = int(seed) if seed else None
-        self._heading_out_scene = os.environ.get("DESK_MOCK_HEADING_OUT") == "1"
+        self._heading_out_scene = use_env_scene and os.environ.get("DESK_MOCK_HEADING_OUT") == "1"
         self.reset_mock_scene()
 
     def seed_mock_hive(self, seed: int) -> None:
@@ -375,9 +375,10 @@ class MockStationBridge:
     async def get_state(self) -> RobotState:
         contact = self._load_contact
         load = self._contact_load if contact is not None and math.dist(contact, self._ee_pos) <= 0.003 else 0
-        return RobotState("MOCK-BUS-0001", [
-            replace(self._motors[i], load=load if i == 2 else 0) for i in sorted(self._motors)
-        ], self._torque_on)
+        motors = [self._motors[i] for i in sorted(self._motors)]
+        for motor in motors:
+            motor.load = load if motor.id == 2 else 0
+        return RobotState("MOCK-BUS-0001", motors, self._torque_on)
 
     def set_mock_load_contact(self, point: tuple[float, float, float] | None, load: int = 0) -> None:
         """Simulate an unmodeled contact at a table-relative TCP point."""
