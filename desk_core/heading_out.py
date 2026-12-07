@@ -17,6 +17,7 @@ class Transfer:
     carry: np.ndarray
     detour: str | None
     flange_path: np.ndarray
+    peak_shoulder_torque_nm: float = 0.0
 
 
 def _check_payload(path, radius, height, obstacles, support_z):
@@ -78,9 +79,11 @@ def plan_transfer(planner: MuJoCoPlanner, start, source, destination, radius, he
             flange_path = np.array([planner.flange_pose(q)[0] for q in carry])
             _check_payload(flange_path, radius, height, obstacles, table_z)
             peak = max(abs(planner.shoulder_torque(q, payload_mass_kg=MOCK_KEYS_MASS_KG)) for q in carry)
+            approach_peak = max(abs(planner.shoulder_torque(q)) for q in approach)
+            peak_total = max(peak, approach_peak)
             if peak > planner.torque_limit:
                 raise PlanningError(f"Loaded shoulder torque {peak:.3f} N·m exceeds {planner.torque_limit:.3f} N·m")
-            return Transfer(approach, carry, detour, flange_path)
+            return Transfer(approach, carry, detour, flange_path, peak_shoulder_torque_nm=float(peak_total))
         except PlanningError as exc:
             failure = str(exc)
     raise PlanningError(f"No safe transfer to the departure tray: {failure}")

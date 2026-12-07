@@ -1673,7 +1673,9 @@ async def heading_out(execute: bool = False) -> dict:
         return {"ok": False, "executed": False, "problems": ["Mock pose or scene changed during preflight"]}
     _overlay_path = tuple(transfer.flange_path)
     result = {"ok": True, "executed": False, "detour": transfer.detour,
-              "waypoints": len(transfer.carry), "transfer_flange_m": transfer.flange_path.tolist()}
+              "waypoints": len(transfer.carry),
+              "peak_shoulder_torque_nm": round(float(transfer.peak_shoulder_torque_nm), 4),
+              "transfer_flange_m": transfer.flange_path.tolist()}
     if not execute:
         return result
 
