@@ -41,18 +41,12 @@ DEFAULT_REANCHOR_BUDGET_S = 60.0
 DEFAULT_REFLEX_BUDGET_MS = 150.0
 DEFAULT_TORQUE_LIMIT_NM = 0.6
 
-# Default 4-corner tabletop homography correspondences matching MockStationBridge synthetic top camera
+# Default 4-corner tabletop world coordinates (meters in base_link) for morning re-anchor
 DEFAULT_REANCHOR_WORLD_POINTS: list[list[float]] = [
     [0.38, 0.20],
     [0.38, -0.20],
     [0.18, -0.20],
     [0.18, 0.20],
-]
-DEFAULT_REANCHOR_PIXEL_POINTS: list[list[float]] = [
-    [110.8, 135.4],
-    [529.2, 135.4],
-    [529.2, 344.6],
-    [110.8, 344.6],
 ]
 
 
@@ -125,17 +119,25 @@ def _count_motor_overload_trips(state: RobotState) -> list[int]:
     return [m.id for m in state.motors if int(m.error_status) != 0]
 
 
+def _apply_affine_pt(M: np.ndarray, u: float, v: float) -> list[float]:
+    pt = M @ np.array([float(u), float(v), 1.0], dtype=np.float64)
+    return [float(pt[0]), float(pt[1])]
+
+
 async def run_morning_reanchor_check(
     *,
     calib_path: Path | str | None = None,
     tripod_shift_px: tuple[float, float] = (6.5, -4.0),
+    tripod_rot_deg: float = 1.2,
     max_error_m: float = DEFAULT_MAX_ERROR_M,
     budget_s: float = DEFAULT_REANCHOR_BUDGET_S,
 ) -> tuple[dict[str, Any], CalibrationStore]:
     """Run `<60s` morning tripod re-anchor and overhead frame lighting verification in sim.
 
-    Uses an isolated temporary copy of `rig_calib.json` so running the stress test
-    never mutates committed calibration files.
+    Captures an overhead frame from `MockStationBridge`, applies a simulated tripod
+    bump (translation + rotation) to both the frame and projected anchor/object pixels,
+    fits `H_table` into an isolated temporary copy of `rig_calib.json`, and verifies
+    both held-out object reprojection error (`<= max_error_m`) and frame lighting.
     """
     t0 = time.monotonic()
     src_path = Path(calib_path) if calib_path is not None else resolve_default_calib_path()
@@ -145,10 +147,52 @@ async def run_morning_reanchor_check(
         shutil.copy2(src_path, work_calib_path)
 
     try:
+        # Capture an overhead frame and ground-truth projections from MockStationBridge.
+        prev_synth = os.environ.get("DESK_MOCK_SYNTHETIC")
+        os.environ["DESK_MOCK_SYNTHETIC"] = "1"
+        try:
+            bridge = MockStationBridge(num_joints=8)
+            await bridge.connect()
+            frame = await bridge.get_frame("top", denoise=False)
+            proj = bridge.synthetic_top_projector()
+            scene_objs = bridge.get_mock_scene_state()["objects"]
+        finally:
+            if prev_synth is None:
+                os.environ.pop("DESK_MOCK_SYNTHETIC", None)
+            else:
+                os.environ["DESK_MOCK_SYNTHETIC"] = prev_synth
+
+        if proj is None:
+            raise RuntimeError("MockStationBridge did not expose a synthetic top projector.")
+
+        arr = np.frombuffer(frame, dtype=np.uint8)
+        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise RuntimeError("Failed to decode mock overhead frame.")
+        h, w = bgr.shape[:2]
+
+        # Simulate a morning tripod bump (translation + small rotation) on the captured frame.
         dx, dy = float(tripod_shift_px[0]), float(tripod_shift_px[1])
-        shifted_pixels = [[u + dx, v + dy] for u, v in DEFAULT_REANCHOR_PIXEL_POINTS]
+        M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), float(tripod_rot_deg), 1.0)
+        M[0, 2] += dx
+        M[1, 2] += dy
+        bumped_bgr = cv2.warpAffine(bgr, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        ok_enc, bumped_buf = cv2.imencode(".jpg", bumped_bgr)
+        if not ok_enc:
+            raise RuntimeError("Failed to encode tripod-shifted overhead frame.")
+        bumped_jpeg = bumped_buf.tobytes()
+
+        base_anchor_px = [proj((wx, wy, 0.0)) for wx, wy in DEFAULT_REANCHOR_WORLD_POINTS]
+        bumped_anchor_px = [_apply_affine_pt(M, u, v) for u, v in base_anchor_px]
+
+        # Held-out verification point from the actual mock scene (not one of the 4 anchors).
+        holdout_obj = scene_objs["keys"]
+        holdout_world = (float(holdout_obj["x"]), float(holdout_obj["y"]))
+        holdout_base_px = proj((holdout_world[0], holdout_world[1], 0.0))
+        holdout_bumped_px = _apply_affine_pt(M, holdout_base_px[0], holdout_base_px[1])
+
         reanchor_res = reanchor_plane(
-            pixel_points=shifted_pixels,
+            pixel_points=bumped_anchor_px,
             world_points=DEFAULT_REANCHOR_WORLD_POINTS,
             z_table=0.00237,
             calib_path=work_calib_path,
@@ -158,24 +202,18 @@ async def run_morning_reanchor_check(
         )
         calib = CalibrationStore(work_calib_path)
 
-        # Verify overhead frame lighting on a synthetic mock top frame.
-        prev_synth = os.environ.get("DESK_MOCK_SYNTHETIC")
-        os.environ["DESK_MOCK_SYNTHETIC"] = "1"
-        try:
-            bridge = MockStationBridge(num_joints=8)
-            await bridge.connect()
-            frame = await bridge.get_frame("top", denoise=False)
-        finally:
-            if prev_synth is None:
-                os.environ.pop("DESK_MOCK_SYNTHETIC", None)
-            else:
-                os.environ["DESK_MOCK_SYNTHETIC"] = prev_synth
+        est_x, est_y, _ = calib.pixel_to_world(
+            holdout_bumped_px[0], holdout_bumped_px[1], camera="top"
+        )
+        holdout_error_m = math.hypot(est_x - holdout_world[0], est_y - holdout_world[1])
+        holdout_ok = holdout_error_m <= float(max_error_m)
 
-        lighting = check_frame_lighting(frame)
+        lighting = check_frame_lighting(bumped_jpeg)
         elapsed_s = time.monotonic() - t0
         ok = (
             bool(reanchor_res.get("ok"))
             and bool(reanchor_res.get("within_tolerance"))
+            and holdout_ok
             and bool(lighting["ok"])
             and elapsed_s <= float(budget_s)
         )
@@ -184,10 +222,12 @@ async def run_morning_reanchor_check(
             "elapsed_s": round(elapsed_s, 4),
             "budget_s": float(budget_s),
             "tripod_shift_px": [dx, dy],
+            "tripod_rot_deg": float(tripod_rot_deg),
             "rmse_mm": reanchor_res["rmse_mm"],
             "max_error_mm": reanchor_res["max_error_mm"],
+            "holdout_error_mm": round(holdout_error_m * 1000.0, 3),
             "max_error_threshold_mm": reanchor_res["max_error_threshold_mm"],
-            "within_tolerance": reanchor_res["within_tolerance"],
+            "within_tolerance": bool(reanchor_res["within_tolerance"] and holdout_ok),
             "lighting": lighting,
         }
         return report, calib

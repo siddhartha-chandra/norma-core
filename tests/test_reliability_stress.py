@@ -58,6 +58,7 @@ def test_morning_reanchor_check_under_60s_and_hermetic():
     assert report["elapsed_s"] < 60.0
     assert report["within_tolerance"] is True
     assert report["max_error_mm"] <= 10.0
+    assert report["holdout_error_mm"] <= 10.0
     assert report["lighting"]["ok"] is True
     assert calib.data.get("H_table") is not None
     # Committed rig_calib.json must remain untouched in simulation mode.
