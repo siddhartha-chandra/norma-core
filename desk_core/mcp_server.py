@@ -1844,15 +1844,15 @@ async def _celebrate_mock_find(bridge: MockStationBridge) -> dict:
     registered = dict(_obstacles)
     objects = scene["objects"]
     table = _calib.z_table()
-    obstacles = {**registered, **{name: _mock_object_obstacle(bridge, name, obj, table)
-                                 for name, obj in objects.items()}}
+    obstacles = [*registered.values(), *(_mock_object_obstacle(bridge, name, obj, table)
+                                        for name, obj in objects.items())]
 
     def unchanged():
         current = bridge.get_mock_scene_state()
         return current["held_object"] is None and current["objects"] == objects and _obstacles == registered
 
     def make_planner(state, fraction):
-        return _mujoco_planner(state, list(obstacles.values()), 0.6, fraction)
+        return _mujoco_planner(state, obstacles, 0.6, fraction)
 
     try:
         return await celebrate(bridge, make_planner, _calib, _quantize_joints, unchanged)
