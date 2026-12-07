@@ -38,6 +38,7 @@ from fastmcp.utilities.types import Image
 from PIL import Image as PILImage
 from pydantic import StrictBool, TypeAdapter
 
+from . import thinking_idle
 from .calib_store import CalibrationStore, TICKS_PER_RAD
 from .hive import HIVE_SHAPE, POSITION_TOL_M, Layout, Obstacle, Tile, plan_hive
 from .ik_adapter import IKAdapter
@@ -63,6 +64,7 @@ _flange_lock = asyncio.Lock()
 ## added by Abhi
 _motion_owner: asyncio.Task | None = None
 _estop_lock = asyncio.Lock()
+_thinking = thinking_idle.ThinkingIdle()
 _main_control: MainControl | None = None
 _connect_cooldown_until = 0.0
 
@@ -135,6 +137,7 @@ def _motion_tool(fn):
         async with _flange_lock:
             _motion_owner = task
             try:
+                await _thinking.stop()
                 return await fn(*args, **kwargs)
             finally:
                 _motion_owner = None
@@ -465,6 +468,7 @@ async def estop() -> dict:
     _overlay_path = ()
     ## added by Abhi
     async with _estop_lock:
+        _thinking.interrupt()
         owner = _motion_owner
         if owner is not None and owner is not asyncio.current_task():
             owner.cancel()
@@ -703,8 +707,20 @@ async def pixel_to_world(
 
 ### 2. Find the requested object in a camera frame
 # Existing MCP tool
+def _guard_overhead_scan(fn):
+    @functools.wraps(fn)
+    async def wrapper(query=None, *args, **kwargs):
+        if query is None:
+            async with thinking_idle.overhead_scan():
+                return await fn(query, *args, **kwargs)
+        return await fn(query, *args, **kwargs)
+
+    return wrapper
+
+
 @mcp.tool()
 @_traced
+@_guard_overhead_scan
 async def localize_3d(
     query: str | None = None,
     camera: str = "top",
@@ -837,13 +853,111 @@ async def where_was(label: str, time: float) -> dict:
 
 @mcp.tool()
 @_traced
-async def plan_command(command: str) -> dict:
-    """Route a natural-language command with Jev: returns an execute_sequence plan for pick/place/home templates, or a non-motion route. Dry run; never moves the arm."""
+async def plan_command(command: str, animate: bool = False) -> dict:
+    """Route a natural-language command with Jev without executing its plan. With animate=True, allow empty-jaw thinking gestures while waiting."""
 
     async def _localize(query: str) -> dict:
         return await localize_3d(query=query, camera="top")
 
-    return await _plan_command(command, localize=_localize)
+    lease = _start_thinking() if animate else None
+    try:
+        return await _plan_command(command, localize=_localize)
+    finally:
+        if lease is not None:
+            await _thinking.stop(lease)
+
+
+@mcp.tool()
+async def set_thinking_idle(active: bool, lease: str | None = None) -> dict:
+    """Start a bounded thinking gesture while an operator client waits for a backend; stop with the returned lease when it replies."""
+    if active:
+        return {"lease": _start_thinking()}
+    await _thinking.stop(lease)
+    return {"lease": None}
+
+
+def _start_thinking() -> str | None:
+    if _flange_lock.locked() or _estop_lock.locked() or not _follow_motor_rx:
+        return None
+    return _thinking.start(_play_thinking_idle)
+
+
+async def _play_thinking_idle(stop: asyncio.Event):
+    from .ik_mujoco import PlanningError
+
+    bridge = await _get_bridge(warmup=False)
+    live = isinstance(bridge, LiveStationBridge)
+    mock = isinstance(bridge, MockStationBridge)
+    if not (live or mock) or (live and _unlocalized_obstacles):
+        return
+
+    async def read_safe_state():
+        if stop.is_set() or bridge.abort_source is not None:
+            return None
+        st = await bridge.get_state()
+        if not st.torque_enabled or any(m.error_status for m in st.motors):
+            return None
+        if mock and bridge.get_mock_scene_state()["held_object"] is not None:
+            return None
+        return _live_preflight_state(bridge, st) if live else st
+
+    def joints(st, target=None):
+        return np.asarray(_calib.ticks_to_rad([
+            replace(m, position=target.get(m.id, m.position)) if target else m for m in st.motors
+        ]))
+
+    try:
+        initial = await read_safe_state()
+        if initial is None:
+            return
+        center, ranges = initial.positions(), initial.ranges()
+        if live:
+            lo, hi = ranges[8]
+            ranges[8] = max(lo, hi - GRIPPER_OPEN_TOL_TICKS), hi
+        start_joints = joints(initial)
+        obstacles = list(_obstacles.values())
+        planner = await asyncio.to_thread(_mujoco_planner, initial, obstacles, 0.6)
+        start_xyz = planner.flange_pose(start_joints)[0]
+        if mock:
+            mock_xyz = np.array(list(bridge.get_mock_scene_state()["ee_pos"].values()))
+
+        sample = 0
+        while not stop.is_set():
+            current = await read_safe_state()
+            if current is None or list(_obstacles.values()) != obstacles:
+                return
+            positions = current.positions()
+            mid, tick = thinking_idle.gesture(sample, center, ranges)
+            if positions[mid] == tick:
+                sample += 1
+            else:
+                max_step = min(thinking_idle.MAX_STEP_TICKS, DEFAULT_MAX_STEP)
+                if abs(tick - positions[mid]) > max_step:
+                    return
+                target = {mid: tick}
+                q_goal = joints(current, target)
+                planner.validate_segment(joints(current), q_goal)
+                with thinking_idle.idle_window() as clear:
+                    if clear:
+                        async with _thinking.write_lock:
+                            if stop.is_set() or bridge.abort_source is not None:
+                                return
+                            if live:
+                                try:
+                                    applied = await bridge.send_joint_targets(target, max_step=max_step, preflight_start=current)
+                                except PreflightWriteUncertain:
+                                    await bridge.abort()
+                                    return
+                            else:
+                                applied = await bridge.send_joint_targets(target, max_step=max_step)
+                                bridge.set_mock_ee_pose(*(mock_xyz + planner.flange_pose(q_goal)[0] - start_xyz))
+                        if applied != target or (live and not await bridge.wait_settle(target, tol_ticks=4, timeout_s=0.35)):
+                            return
+                        sample += 1
+            if await thinking_idle.paused(stop, thinking_idle.PERIOD_S):
+                return
+    except PlanningError as exc:
+        _log.debug("Thinking idle unavailable: %s", exc)
 
 
 @mcp.tool()

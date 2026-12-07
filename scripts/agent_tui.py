@@ -23,6 +23,7 @@ import math
 import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -1067,7 +1068,7 @@ class RobotAgentTUI(App):
                     listed = await session.list_tools()
                     self.tools_summary = "\n".join(
                         f"- {t.name}: {(t.description or '').strip().splitlines()[0]}"
-                        for t in listed.tools
+                        for t in listed.tools if t.name != "set_thinking_idle"
                     )
                     log.write(f"[green]Connected to desk-core MCP ({len(listed.tools)} tools ready).[/green]")
                     await self._stop_event.wait()
@@ -1136,6 +1137,10 @@ class RobotAgentTUI(App):
             return {"error": "MCP not connected"}
         armed = self.query_one("#arm-motion", Checkbox).value
         needs_arm = name in MOTION_TOOLS or (name in EXECUTE_GATED_TOOLS and bool(args.get("execute")))
+        if name == "plan_command" and not armed:
+            args = {**args, "animate": False}
+        if name == "set_thinking_idle":
+            return {"ok": False, "error": "Thinking idle is managed by the operator client"}
         if needs_arm and not armed:
             msg = f"Blocked `{name}`: check Arm Motion first."
             log.write(f"[yellow]{msg}[/yellow]")
@@ -1153,6 +1158,36 @@ class RobotAgentTUI(App):
         self._record_tool_markers(name, args, payload)
         await self._refresh_camera_views()
         return payload
+
+    async def _set_thinking_idle(self, active: bool, lease: str | None = None) -> str | None:
+        if self.session is None:
+            return None
+        args = {"active": active, "lease": lease}
+        try:
+            res = await self.session.call_tool("set_thinking_idle", args)
+        except Exception:
+            return None
+        payload = getattr(res, "structured_content", getattr(res, "structuredContent", None))
+        return payload.get("lease") if isinstance(payload, dict) else None
+
+    @asynccontextmanager
+    async def _model_wait(self):
+        lease = None
+        try:
+            if self.query_one("#arm-motion", Checkbox).value:
+                lease = await self._set_thinking_idle(True)
+                if lease and not self.query_one("#arm-motion", Checkbox).value:
+                    await self._set_thinking_idle(False, lease)
+                    lease = None
+            yield
+        finally:
+            if lease is not None:
+                await self._set_thinking_idle(False, lease)
+
+    @on(Checkbox.Changed, "#arm-motion")
+    async def _on_arm_motion_changed(self, event: Checkbox.Changed) -> None:
+        if not event.value:
+            await self._set_thinking_idle(False)
 
     @on(Input.Submitted, "#cmd-input")
     @on(Button.Pressed, "#btn-send")
@@ -1242,7 +1277,9 @@ class RobotAgentTUI(App):
         self._active_cmd = cmd
         if hasattr(self, "_overlay_markers"):
             self._overlay_markers.clear()
-        plan = await self._call_mcp_tool("plan_command", {"command": cmd})
+        plan = await self._call_mcp_tool(
+            "plan_command", {"command": cmd, "animate": self.query_one("#arm-motion", Checkbox).value}
+        )
         if isinstance(plan, dict) and plan.get("route") == "motion":
             await self._run_plan(plan)
             return
@@ -1259,6 +1296,7 @@ class RobotAgentTUI(App):
                 fetch_images_fn=self._fetch_images,
                 tools_summary=self.tools_summary,
                 call_tool_fn=self._call_mcp_tool,
+                model_wait=self._model_wait,
             )
             mode = str(self.query_one("#output-mode", Select).value or "audio_text")
             if mode in ("audio_text", "text_only"):

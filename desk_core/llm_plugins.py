@@ -15,6 +15,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -746,6 +747,7 @@ async def run_agent_command(
     call_tool_fn: Callable[[str, dict[str, Any]], Awaitable[Any]],
     max_steps: int = 8,
     step_fn: Callable[..., AgentStepResponse] | None = None,
+    model_wait: Callable[[], AbstractAsyncContextManager] = nullcontext,
 ) -> dict[str, Any]:
     """Run up to `max_steps` multimodal tool-calling turns for a user voice/text command."""
     import asyncio
@@ -761,9 +763,10 @@ async def run_agent_command(
     for _ in range(max_steps):
         images = await fetch_images_fn()
         prompt = "\n\n".join(history)
-        step = await asyncio.to_thread(
-            fn, provider, model_id, api_key, tools_summary, prompt, images
-        )
+        async with model_wait():
+            step = await asyncio.to_thread(
+                fn, provider, model_id, api_key, tools_summary, prompt, images
+            )
         if step.thought:
             history.append(f"Thought: {step.thought}")
 

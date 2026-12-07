@@ -42,6 +42,16 @@ DESK_MOCK=1 DESK_MOCK_SYNTHETIC=1 DESK_NO_DOTENV=1 \
   uv run --managed-python python -m desk_core.desk_scan --interval 2 --provider opencv
 ```
 
+## Arm thinking
+
+With **Arm Motion** checked, the agent TUI allows small wrist-roll, wrist-pitch,
+and jaw movements during slow Jev or vision-model requests. It stops before
+dispatching the resulting plan or tool calls. Standalone MCP callers can set
+`animate=true` on `plan_command`; the default remains a dry run. Live thinking
+requires enabled torque, fresh calibrated telemetry, and open jaws. Thinking
+pauses for overhead scans; run the scanner and arm controller under the same OS
+account on the same host so they share the camera interlock.
+
 ## Frames, units and measured inputs
 
 Transform names follow `T_A_B`: multiply coordinates in frame B by this matrix to obtain coordinates in frame A. Translations use meters, joint angles use radians, and encoder readings use 12-bit ticks. Both optical frames use OpenCV axes (+X right, +Y down, +Z forward).
