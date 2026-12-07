@@ -19,11 +19,11 @@ class Transfer:
     flange_path: np.ndarray
 
 
-def _check_payload(path, radius, height, obstacles, support_z):
+def _check_payload(path, radius, height, obstacles, support_z, source_supports):
     for x, y, flange_z in path:
         z = flange_z - MOCK_TCP_DROP_M
         if z < support_z - CONTACT_MARGIN_M:
-            raise PlanningError("Keys would move through the table")
+            raise PlanningError("Payload would move through the table")
         for ob in obstacles:
             if ob.shape == "cylinder":
                 distance = np.hypot(x - ob.x, y - ob.y) - ob.radius_m
@@ -32,13 +32,16 @@ def _check_payload(path, radius, height, obstacles, support_z):
                 sx, sy, sz = ob.size_xyz
                 distance = np.hypot(max(0, abs(x - ob.x) - sx / 2), max(0, abs(y - ob.y) - sy / 2))
                 half_height = sz / 2
+            margin = -CONTACT_MARGIN_M if ob.name in source_supports else CONTACT_MARGIN_M
             if (distance < radius + CONTACT_MARGIN_M and
-                    z < ob.z + half_height + CONTACT_MARGIN_M and z + height > ob.z - half_height):
-                raise PlanningError(f"Keys would collide with {ob.name}")
+                    z < ob.z + half_height + margin and z + height > ob.z - half_height):
+                raise PlanningError(f"Payload would collide with {ob.name}")
 
 
 def plan_transfer(planner: MuJoCoPlanner, start, source, destination, radius, height,
-                  obstacles: list[SceneObstacle], quantize, table_z: float) -> Transfer:
+                  obstacles: list[SceneObstacle], quantize, table_z: float, *,
+                  source_supports: frozenset[str] = frozenset(),
+                  destination_name: str = "the departure tray") -> Transfer:
     """Certify approach and carry before the mock is allowed to move."""
     source = np.asarray(source, dtype=float) + [0.0, 0.0, MOCK_TCP_DROP_M]
     destination = np.asarray(destination, dtype=float) + [0.0, 0.0, MOCK_TCP_DROP_M]
@@ -76,11 +79,11 @@ def plan_transfer(planner: MuJoCoPlanner, start, source, destination, radius, he
                 current = segment[-1]
             carry = np.vstack(segments)
             flange_path = np.array([planner.flange_pose(q)[0] for q in carry])
-            _check_payload(flange_path, radius, height, obstacles, table_z)
+            _check_payload(flange_path, radius, height, obstacles, table_z, source_supports)
             peak = max(abs(planner.shoulder_torque(q, payload_mass_kg=MOCK_KEYS_MASS_KG)) for q in carry)
             if peak > planner.torque_limit:
                 raise PlanningError(f"Loaded shoulder torque {peak:.3f} N·m exceeds {planner.torque_limit:.3f} N·m")
             return Transfer(approach, carry, detour, flange_path)
         except PlanningError as exc:
             failure = str(exc)
-    raise PlanningError(f"No safe transfer to the departure tray: {failure}")
+    raise PlanningError(f"No safe transfer to {destination_name}: {failure}")

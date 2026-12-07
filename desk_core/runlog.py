@@ -85,6 +85,10 @@ class RunLogger:
                 rec["images"] = images
         self._emit(rec)
 
+    def record_trial(self, trial: dict[str, Any]) -> None:
+        self._ensure_open()
+        self._emit({**trial, "event": "benchmark_trial", "ts": _iso()})
+
     def _encode(self, obj: Any, tool: str, suffix: str = "") -> tuple[Any, list[str]]:
         """JSON-safe copy of a result; fastmcp Image blocks are saved under frames/."""
         from fastmcp.utilities.types import Image  # local import: module usable without a server

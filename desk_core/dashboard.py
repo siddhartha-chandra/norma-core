@@ -14,11 +14,15 @@ Run:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import secrets
 import time
+import urllib.error
+import urllib.request
 from collections import deque
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +33,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
+from . import benchmark
 from . import mcp_server as srv
 from .robo_jev import check_reflex_and_abort
+from .xray import STATION_SCOPE_HEADER, XRAY_PATH, xray_port
 from .vision_3d import (
     DEFAULT_PROVIDER_MODELS,
     MODEL_RATINGS,
@@ -49,6 +55,7 @@ _detection_positions: dict[int, int] | None = None
 _wrist_watch_stale = False
 _detection_stale = False
 WRIST_WATCH_MOVE_TICKS = 15
+XRAY_OWNER_TIMEOUT_S = 2.0
 
 
 async def _arm_joint_positions(bridge) -> dict[int, int]:
@@ -156,12 +163,45 @@ async def api_telemetry() -> dict[str, Any]:
     }
 
 
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _fetch_plan_owner_frame(port: int) -> tuple[int, str | None, bytes]:
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{XRAY_PATH}")
+    if token := os.environ.get("DASHBOARD_TOKEN", "").strip():
+        request.add_header("x-dashboard-token", token)
+    with _LOOPBACK_OPENER.open(request, timeout=XRAY_OWNER_TIMEOUT_S) as response:
+        return response.status, response.headers.get(STATION_SCOPE_HEADER), response.read()
+
+
+async def _plan_owner_xray_frame() -> bytes | None:
+    """Annotated top frame from the MCP process that owns the scene and plan, if it plans for this Station."""
+    port = xray_port()
+    if port is None:
+        return None
+    try:
+        status, scope, body = await asyncio.to_thread(_fetch_plan_owner_frame, port)
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    if status != 200 or not body or scope != srv._station_scope():
+        return None
+    return body
+
+
 @app.get("/api/frame/{camera}.jpg")
 async def api_frame(camera: str, show_overlay: bool = False) -> Response:
     if camera not in ("top", "wrist"):
         return Response(status_code=404)
+    xray_source = "none"
+    jpeg = None
+    if camera == "top" and show_overlay:
+        if srv._obstacles or len(srv._overlay_path) >= 2:
+            xray_source = "local"
+        elif (jpeg := await _plan_owner_xray_frame()) is not None:
+            xray_source = "plan-owner"
     bridge = await srv._get_bridge()
-    jpeg = await bridge.get_frame(camera, denoise=False)
+    if jpeg is None:
+        jpeg = await bridge.get_frame(camera, denoise=False)
 
     view_det = None
     if _last_detection:
@@ -201,9 +241,10 @@ async def api_frame(camera: str, show_overlay: bool = False) -> Response:
             if ok_enc:
                 jpeg = buf.tobytes()
 
-    if camera == "top" and show_overlay:
+    if xray_source == "local":
         jpeg = srv._with_xray(bridge, jpeg)
-    return Response(content=jpeg, media_type="image/jpeg")
+    headers = {"X-Desk-Xray": xray_source} if show_overlay and camera == "top" else None
+    return Response(content=jpeg, media_type="image/jpeg", headers=headers)
 
 
 @app.post("/api/estop")
@@ -671,6 +712,7 @@ DASHBOARD_HTML = """<!doctype html>
       <span id="jev-latency" class="badge">ROBO-JEV: CPU CV (0 ms)</span>
     </div>
     <div style="display:flex;gap:10px;align-items:center;">
+      <a href="/benchmark" style="color:#93c5fd">Benchmark</a>
       <button class="first-light" onclick="runFirstLight()">Run 07:30 First-Light Routine</button>
       <button class="estop-btn" onclick="triggerEstop()">E-STOP</button>
     </div>
@@ -944,6 +986,42 @@ DASHBOARD_HTML = """<!doctype html>
 @app.get("/", response_class=HTMLResponse)
 async def index() -> str:
     return DASHBOARD_HTML
+
+
+@app.get("/benchmark", response_class=HTMLResponse)
+def benchmark_slide() -> HTMLResponse:
+    path = Path(os.environ.get("DESK_BENCHMARK_LOG") or benchmark.DEFAULT_LOG)
+    status = 200
+    try:
+        rows = benchmark.scoreboard(benchmark.read_trials(path))
+        headings = "".join(f'<th scope="col">{escape(heading)}</th>' for heading in benchmark.HEADERS)
+        body = "".join(f'<tr><th scope="row">{escape(label)}</th><td>{escape(baseline)}</td>'
+                       f"<td>{escape(desk_core)}</td></tr>" for label, baseline, desk_core in rows)
+        content = f"<table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table>"
+    except (OSError, ValueError):
+        content = "<p>No usable trial log. Generate a run and set DESK_BENCHMARK_LOG to its calls.jsonl.</p>"
+        status = 503
+    return HTMLResponse(f"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(benchmark.TITLE)}</title>
+<style>
+body {{ background: #0b1220; color: #e2e8f0; font: 1.1rem system-ui; max-width: 58rem; margin: 2rem auto; padding: 0 1rem; }}
+a {{ color: #93c5fd; }}
+table {{ width: 100%; border-collapse: collapse; background: #111c2e; }}
+th, td {{ padding: .75rem; border-bottom: 1px solid #334155; text-align: right; }}
+th:first-child {{ text-align: left; }}
+thead {{ color: #93c5fd; }}
+p {{ color: #cbd5e1; }}
+</style>
+<main>
+<a href="/">Mission Control</a>
+<h1>{escape(benchmark.TITLE)}</h1>
+{content}
+<p>{escape(benchmark.NOTE)}</p>
+</main>
+</html>""", status_code=status)
 
 
 def main() -> None:
