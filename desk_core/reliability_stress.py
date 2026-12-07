@@ -17,6 +17,7 @@ live ST3215 servos) cannot be executed in simulation and are reported as a note.
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import math
 import os
@@ -32,7 +33,7 @@ import numpy as np
 
 from .calib_store import CalibrationStore, resolve_default_calib_path
 from .homography import DEFAULT_MAX_ERROR_M, invert_homography_point, reanchor_plane
-from .robo_jev import RoboJevGatekeeper, check_reflex_and_abort, guarded_recover
+from .robo_jev import ReflexMonitor, RoboJevGatekeeper, guarded_recover
 from .station_bridge import MockStationBridge, RobotState
 
 DEFAULT_TRIALS = 15
@@ -280,6 +281,8 @@ async def _run_single_trial(
     perturbation_ok = False
     perturbation_latency_ms = 0.0
     perturbation_action: str | None = None
+    interrupted_mid_flight = False
+    steps_before_abort = 0
 
     try:
         os.environ["DESK_MOCK_HEADING_OUT"] = "1"
@@ -358,12 +361,12 @@ async def _run_single_trial(
         srv._overlay_path = ()
 
         z_table = calib.z_table()
-        # Place the mug out of the pen corridor (y=0.13, radius=0.035 -> edge at y=0.165)
-        # and register it as a real MuJoCo obstacle so cleanup preflight collision-checks it.
+        # Place the mug beside the pen corridor and register it as a real MuJoCo obstacle
+        # so cleanup preflight collision-checks the sweep against it.
         mug_obj = bridge._scene_objects.get("mug")
         if mug_obj is not None:
-            mug_obj["x"] = 0.0
-            mug_obj["y"] = 0.13
+            mug_obj["x"] = -0.16
+            mug_obj["y"] = 0.14
             mug_h = bridge._obj_height("mug", mug_obj)
             await srv.update_scene_obstacle(
                 "mug",
@@ -414,7 +417,7 @@ async def _run_single_trial(
         elif not pen_swept:
             failure_reasons.append(f"pen not swept to zone (x={pen_after['x']:.3f}, expected {sweep_end[0]:.3f})")
 
-        # --- Stage 3: Judge Perturbation (mid-flight shift -> <150 ms abort -> guarded_recover) ---
+        # --- Stage 3: Judge Perturbation (mid-flight shift -> <150 ms ReflexMonitor abort -> guarded_recover) ---
         gatekeeper = RoboJevGatekeeper()
         ref_wx, ref_wy = 0.25, 0.0
         shift_wx = ref_wx + rng.choice([-1.0, 1.0]) * rng.uniform(0.035, 0.050)
@@ -428,27 +431,51 @@ async def _run_single_trial(
         frame_after = _render_perturbation_frame(shifted_u, shifted_v, width=frame_w, height=frame_h)
 
         gatekeeper.arm_watch(frame_before, (ref_u, ref_v), query="keys", camera="top")
-        bridge.set_frame_override("top", frame_after)
+        bridge.set_frame_override("top", frame_before)
 
-        reflex_report = await check_reflex_and_abort(
+        # Drive an active multi-step reach while ReflexMonitor polls concurrently, then slide
+        # the target mid-flight and verify the motion is interrupted before completion.
+        total_steps = 16
+        base_pos = (await bridge.get_state()).positions()
+        monitor = ReflexMonitor(
             gatekeeper,
             bridge,
-            calib=calib,
-            obstacles=[],
-            camera="top",
+            calib,
+            lambda: [],
+            target_xy=(ref_wx, ref_wy),
         )
+        monitor.state = await bridge.get_state()
+        async with monitor:
+            for step_idx in range(1, total_steps + 1):
+                if step_idx == 2:
+                    bridge.set_frame_override("top", frame_after)
+                if monitor.report is not None or bridge.abort_source == "reflex":
+                    break
+                step_target = dict(base_pos)
+                step_target[1] = base_pos[1] + step_idx * 15
+                try:
+                    await bridge.send_joint_targets(step_target)
+                except RuntimeError:
+                    break
+                steps_before_abort = step_idx
+                monitor.state = await bridge.get_state()
+                await asyncio.sleep(0.02)
+
+        reflex_report = monitor.report or {}
         perturbation_latency_ms = float(reflex_report.get("total_roundtrip_ms", 0.0))
+        interrupted_mid_flight = 0 < steps_before_abort < total_steps
 
         aborted_fast = (
-            bool(reflex_report.get("target_shifted"))
-            and bool(reflex_report.get("aborted"))
+            interrupted_mid_flight
+            and bool(reflex_report.get("target_shifted"))
             and bridge.abort_source == "reflex"
             and perturbation_latency_ms < reflex_budget_ms
         )
         if not aborted_fast:
             failure_reasons.append(
-                f"judge perturbation reflex failed (shifted={reflex_report.get('target_shifted')}, "
-                f"aborted={reflex_report.get('aborted')}, latency={perturbation_latency_ms:.1f} ms)"
+                f"judge perturbation mid-flight reflex failed (mid_flight={interrupted_mid_flight}, "
+                f"steps={steps_before_abort}/{total_steps}, shifted={reflex_report.get('target_shifted')}, "
+                f"abort_source={bridge.abort_source}, latency={perturbation_latency_ms:.1f} ms)"
             )
         else:
             rec = await guarded_recover(
@@ -502,6 +529,8 @@ async def _run_single_trial(
         },
         "judge_perturbation": {
             "ok": perturbation_ok,
+            "interrupted_mid_flight": interrupted_mid_flight,
+            "steps_before_abort": steps_before_abort,
             "latency_ms": round(perturbation_latency_ms, 2),
             "recovery_action": perturbation_action,
         },

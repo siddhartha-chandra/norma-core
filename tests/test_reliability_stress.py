@@ -91,6 +91,7 @@ def test_fifteen_consecutive_reliability_trials_pass_with_zero_overloads():
         assert trial["heading_out"]["ok"] and trial["heading_out"]["detour"] in (None, "around", "over")
         assert trial["cleanup"]["ok"]
         assert trial["judge_perturbation"]["ok"]
+        assert trial["judge_perturbation"]["interrupted_mid_flight"] is True
         assert trial["judge_perturbation"]["recovery_action"] == "recalibrated"
         assert trial["motor_overload_trips"] == 0
 
@@ -109,6 +110,7 @@ def test_skip_reanchor_passes_with_stock_calibration():
     assert report["motor_overload_trips"] == 0
     for trial in report["trials"]:
         assert trial["judge_perturbation"]["ok"]
+        assert trial["judge_perturbation"]["interrupted_mid_flight"] is True
         assert trial["judge_perturbation"]["recovery_action"] == "recalibrated"
 
 
