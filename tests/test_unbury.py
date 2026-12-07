@@ -92,6 +92,14 @@ def test_where_are_my_keys_parks_exposed_covers_then_fetches(tmp_path, count, x_
             assert final["objects"][cover]["z"] == pytest.approx(0, abs=0.002)
         if count == 2:
             assert final["objects"][covers[0]]["x"] != pytest.approx(final["objects"][covers[1]]["x"], abs=0.002)
+        if count == 0:
+            motors = (await call(session, "get_state"))["motors"]
+            repeated = await call(session, "execute_sequence", steps=plan["steps"])
+            again = repeated["trace"][0]["result"]
+            assert repeated["ok"] and again["fetched"] == "keys", again
+            assert not again["executed"]
+            assert await call(session, "mock_scene_state") == final
+            assert (await call(session, "get_state"))["motors"] == motors
 
     async def connect():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

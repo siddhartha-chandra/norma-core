@@ -1879,8 +1879,12 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
         x, y = anchor
         tray = scene["objects"].get("departure_tray") if found is not None else None
         if tray is not None:
-            z = tray["z"] + bridge._obj_height("departure_tray", tray) + STACK_CLEARANCE_M
-            candidates = [(tray["x"], tray["y"], z)]
+            support_z = tray["z"] + bridge._obj_height("departure_tray", tray)
+            destination = (tray["x"], tray["y"], support_z + STACK_CLEARANCE_M)
+            if (math.hypot(obj["x"] - tray["x"], obj["y"] - tray["y"]) <= 0.002
+                    and support_z - 0.002 <= obj["z"] <= destination[2] + 0.002):
+                return {**result, "ok": True, "fetched": found, "destination": destination}
+            candidates = [destination]
         else:
             offsets = ((0, -0.07), (-0.06, -0.05), (0.06, -0.05), (0, 0.09), (-0.09, 0.09), (0.09, 0.09))
             candidates = [(x + dx, y + dy, 0.0) for dx, dy in offsets]
