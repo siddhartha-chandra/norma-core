@@ -334,7 +334,8 @@ async def _run_single_trial(
                 failure_reasons.append("mug moved during heading_out")
 
         # --- Stage 2: "Cleanup" (pen sweep_aside into side pen zone) ---
-        # Reset arm to open-gripper neutral posture and place a rolling pen in the sweep corridor.
+        # Reset arm to open-gripper neutral posture, keep mug registered as a real obstacle,
+        # and sweep a rolling pen along a corridor clear of the mug.
         bridge.reset_mock_scene()
         bridge._motors[8].position = bridge._motors[8].range_max
         for mid in range(1, 8):
@@ -343,11 +344,27 @@ async def _run_single_trial(
         srv._unlocalized_obstacles = set()
         srv._overlay_path = ()
 
-        pen_y = round(0.205 + rng.uniform(-0.005, 0.005), 4)
+        z_table = calib.z_table()
+        # Place the mug out of the pen corridor (y=0.13, radius=0.035 -> edge at y=0.165)
+        # and register it as a real MuJoCo obstacle so cleanup preflight collision-checks it.
+        mug_obj = bridge._scene_objects.get("mug")
+        if mug_obj is not None:
+            mug_obj["x"] = 0.0
+            mug_obj["y"] = 0.13
+            mug_h = bridge._obj_height("mug", mug_obj)
+            await srv.update_scene_obstacle(
+                "mug",
+                mug_obj["x"],
+                mug_obj["y"],
+                z_table + mug_obj["z"] + mug_h / 2.0,
+                radius_m=mug_obj["radius_m"],
+                height_m=mug_h,
+            )
+
+        pen_y = round(0.205 + rng.uniform(-0.004, 0.004), 4)
         pen_x = round(rng.uniform(-0.015, 0.015), 4)
         sweep_start = (-0.064, pen_y)
         sweep_end = (0.063, pen_y)
-        z_table = calib.z_table()
         bridge.add_mock_object("desk_pen", pen_x, pen_y, z=z_table, color="blue", shape="pen", radius_m=0.014)
 
         sw_res = await srv.sweep_aside(
