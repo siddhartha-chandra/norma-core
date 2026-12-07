@@ -3,9 +3,11 @@ import sys
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
+import numpy as np
 import pytest
 
 from desk_core import mcp_server as server, thinking_idle
+from desk_core.ik_mujoco import MuJoCoPlanner, PlanningError
 from desk_core.llm_plugins import AgentStepResponse, AgentToolCall, run_agent_command
 
 
@@ -189,6 +191,53 @@ def test_gesture_clamps_at_limits_and_returns_to_center():
         if (sample + 1) % thinking_idle.PULSE_TICKS == 0:
             assert tick == center[mid]
     assert thinking_idle.gesture(9, center, ranges) == (7, 156)
+
+
+def test_thinking_jaw_pose_matches_mujoco_fixed_geometry(idle_rig):
+    state = asyncio.run(idle_rig.get_state())
+    q = np.asarray(server._calib.ticks_to_rad(state.motors))
+    planner = server._mujoco_planner(state, [], 0.6)
+    planner.flange_pose(q)
+    bodies = ["Gripper_Gear_v1_1", "Gripper_Jaw_01_v1_1", "Gripper_Jaw_02_v1_1"]
+    open_positions = [planner.data.body(name).xpos.copy() for name in bodies[1:]]
+    fraction = (state.motors[-1].range_max - state.motors[-1].range_min - 18) / (
+        state.motors[-1].range_max - state.motors[-1].range_min
+    )
+    fixed = server._mujoco_planner(state, [], 0.6, fraction)
+    fixed.flange_pose(q)
+    planner.set_gripper_open_fraction(fraction)
+    planner.flange_pose(q)
+    for name in bodies:
+        np.testing.assert_allclose(planner.data.body(name).xpos, fixed.data.body(name).xpos)
+        np.testing.assert_allclose(planner.data.body(name).xmat, fixed.data.body(name).xmat)
+    for name, position in zip(bodies[1:], open_positions):
+        assert np.linalg.norm(planner.data.body(name).xpos - position) > 0.0002
+
+
+def test_thinking_rejects_collision_at_an_intermediate_jaw_tick(idle_rig, monkeypatch):
+    async def run():
+        gripper = (await idle_rig.get_state()).motors[-1]
+        span = gripper.range_max - gripper.range_min
+        center = gripper.position
+        checked = []
+        send = AsyncMock(wraps=idle_rig.send_joint_targets)
+        validate = MuJoCoPlanner.validate_segment
+
+        def reject_intermediate(planner, start, goal):
+            jaw_tick = round(gripper.range_min + planner._gripper_open_fraction * span)
+            checked.append(jaw_tick)
+            if jaw_tick == center - 4:
+                raise PlanningError("Collision at intermediate jaw position")
+            return validate(planner, start, goal)
+
+        monkeypatch.setattr(idle_rig, "send_joint_targets", send)
+        monkeypatch.setattr(MuJoCoPlanner, "validate_segment", reject_intermediate)
+        monkeypatch.setattr(thinking_idle, "gesture", lambda *_: (8, center - 8))
+        await server._play_thinking_idle(asyncio.Event())
+        assert checked == list(range(center - 8, center - 3))
+        send.assert_not_awaited()
+
+    asyncio.run(run())
 
 
 def test_model_wait_stops_before_dispatching_model_tools(tmp_path):

@@ -935,8 +935,17 @@ async def _play_thinking_idle(stop: asyncio.Event):
                 if abs(tick - positions[mid]) > max_step:
                     return
                 target = {mid: tick}
+                q_current = joints(current)
                 q_goal = joints(current, target)
-                planner.validate_segment(joints(current), q_goal)
+                gripper = current.motors[-1]
+                if mid == gripper.id:
+                    start_tick = positions[mid]
+                    for jaw_tick in range(min(start_tick, tick), max(start_tick, tick) + 1):
+                        planner.set_gripper_open_fraction(replace(gripper, position=jaw_tick).to_norm())
+                        planner.validate_segment(q_current, q_current)
+                else:
+                    planner.set_gripper_open_fraction(gripper.to_norm())
+                    planner.validate_segment(q_current, q_goal)
                 with thinking_idle.idle_window() as clear:
                     if clear:
                         async with _thinking.write_lock:
