@@ -165,3 +165,15 @@ def test_reliability_stress_cli_json_and_output(tmp_path):
     assert payload["motor_overload_trips"] == 0
     saved = json.loads(out_file.read_text(encoding="utf-8"))
     assert saved == payload
+
+
+def test_morning_reanchor_isolates_hive_and_heading_out_env_and_checks_frame_bounds(monkeypatch):
+    monkeypatch.setenv("DESK_MOCK_HIVE_SEED", "42")
+    monkeypatch.setenv("DESK_MOCK_HEADING_OUT", "1")
+    report, _calib = asyncio.run(run_morning_reanchor_check())
+    assert report["ok"], report
+    assert report["corners_in_frame"] is True
+    assert report["holdout_error_mm"] <= 10.0
+    # Ambient environment variables should be preserved.
+    assert os.environ.get("DESK_MOCK_HIVE_SEED") == "42"
+    assert os.environ.get("DESK_MOCK_HEADING_OUT") == "1"

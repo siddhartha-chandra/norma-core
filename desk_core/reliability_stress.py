@@ -161,9 +161,14 @@ async def run_morning_reanchor_check(
         shutil.copy2(src_path, work_calib_path)
 
     try:
-        # Capture an overhead frame and ground-truth projections from MockStationBridge.
+        # Capture an overhead frame and ground-truth projections from MockStationBridge
+        # using the standard tabletop scene regardless of ambient Hive or Heading Out env vars.
         prev_synth = os.environ.get("DESK_MOCK_SYNTHETIC")
+        prev_hive = os.environ.get("DESK_MOCK_HIVE_SEED")
+        prev_heading = os.environ.get("DESK_MOCK_HEADING_OUT")
         os.environ["DESK_MOCK_SYNTHETIC"] = "1"
+        os.environ.pop("DESK_MOCK_HIVE_SEED", None)
+        os.environ.pop("DESK_MOCK_HEADING_OUT", None)
         try:
             bridge = MockStationBridge(num_joints=8)
             await bridge.connect()
@@ -175,6 +180,14 @@ async def run_morning_reanchor_check(
                 os.environ.pop("DESK_MOCK_SYNTHETIC", None)
             else:
                 os.environ["DESK_MOCK_SYNTHETIC"] = prev_synth
+            if prev_hive is None:
+                os.environ.pop("DESK_MOCK_HIVE_SEED", None)
+            else:
+                os.environ["DESK_MOCK_HIVE_SEED"] = prev_hive
+            if prev_heading is None:
+                os.environ.pop("DESK_MOCK_HEADING_OUT", None)
+            else:
+                os.environ["DESK_MOCK_HEADING_OUT"] = prev_heading
 
         if proj is None:
             raise RuntimeError("MockStationBridge did not expose a synthetic top projector.")
@@ -205,6 +218,11 @@ async def run_morning_reanchor_check(
         holdout_base_px = proj((holdout_world[0], holdout_world[1], 0.0))
         holdout_bumped_px = _apply_affine_pt(M, holdout_base_px[0], holdout_base_px[1])
 
+        corners_in_frame = all(
+            0.0 <= u < float(w) and 0.0 <= v < float(h)
+            for u, v in [*bumped_anchor_px, holdout_bumped_px]
+        )
+
         reanchor_res = reanchor_plane(
             pixel_points=bumped_anchor_px,
             world_points=DEFAULT_REANCHOR_WORLD_POINTS,
@@ -227,6 +245,7 @@ async def run_morning_reanchor_check(
         ok = (
             bool(reanchor_res.get("ok"))
             and bool(reanchor_res.get("within_tolerance"))
+            and corners_in_frame
             and holdout_ok
             and bool(lighting["ok"])
             and elapsed_s <= float(budget_s)
@@ -237,6 +256,7 @@ async def run_morning_reanchor_check(
             "budget_s": float(budget_s),
             "tripod_shift_px": [dx, dy],
             "tripod_rot_deg": float(tripod_rot_deg),
+            "corners_in_frame": corners_in_frame,
             "rmse_mm": reanchor_res["rmse_mm"],
             "max_error_mm": reanchor_res["max_error_mm"],
             "holdout_error_mm": round(holdout_error_m * 1000.0, 3),
