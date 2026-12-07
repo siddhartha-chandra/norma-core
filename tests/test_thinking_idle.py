@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
-from desk_core import mcp_server as server, thinking_idle
+from desk_core import mcp_server as server, station_bridge, thinking_idle
 from desk_core.ik_mujoco import MuJoCoPlanner, PlanningError
 from desk_core.llm_plugins import AgentStepResponse, AgentToolCall, run_agent_command
 from desk_core.station_bridge import EStopLatched, LiveStationBridge, PreflightWriteUncertain
@@ -103,25 +103,46 @@ def test_live_thinking_needs_a_healthy_observation_and_registered_workspace(live
 
 
 @pytest.mark.parametrize("cached_view", ["top", "wrist"])
-def test_live_thinking_preflight_rejects_cached_camera_frames(live_idle_rig, monkeypatch, cached_view):
+@pytest.mark.parametrize("cached_age", [0, 6])
+def test_live_thinking_preflight_checks_cached_frame_age(live_idle_rig, monkeypatch, cached_view, cached_age):
     bridge, _ = live_idle_rig
     stale_key = bridge._cam_map[cached_view]
     fetch = bridge._fetch_tail_frames
 
-    async def fetch_with_stale_camera(qid, **kwargs):
+    async def fetch_with_cached_camera(qid, **kwargs):
         if qid == stale_key:
             return [(qid, b"cached jpeg", 1, b"cached")]
         return await fetch(qid, **kwargs)
 
     async def run():
         bridge._record_frame_receipt(stale_key, b"cached jpeg", 1, b"cached")
+        bridge.frame_received_at[stale_key] -= cached_age
         received_at = bridge.frame_received_at[stale_key]
-        monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_with_stale_camera)
+        monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_with_cached_camera)
         assert len(await server.observe()) == 3
         assert bridge.frame_received_at[stale_key] == received_at
-        assert server._thinking_observed_bridge is None
+        assert server._thinking_observed_bridge is (bridge if cached_age == 0 else None)
 
     asyncio.run(run())
+
+
+def test_live_thinking_preflight_allows_slow_denoising(live_idle_rig, monkeypatch):
+    bridge, _ = live_idle_rig
+    denoised = []
+
+    async def fetch_frame_burst(qid, **kwargs):
+        return [(qid, b"jpeg", i, i.to_bytes(8, "little")) for i in range(1, 4)]
+
+    def denoise(frames):
+        time.sleep(0.12)
+        denoised.append(len(frames))
+        return len(frames) - 1
+
+    monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_frame_burst)
+    monkeypatch.setattr(station_bridge, "_cleanest_frame_index", denoise)
+    assert len(asyncio.run(server.observe())) == 3
+    assert denoised == [3, 3]
+    assert server._thinking_observed_bridge is bridge
 
 
 def test_live_thinking_preflight_requires_distinct_camera_feeds(live_idle_rig):

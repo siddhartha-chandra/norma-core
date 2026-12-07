@@ -244,11 +244,10 @@ async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
     for cam in want_views:
         try:
             if full_live_observation and cam in ("top", "wrist"):
-                requested_at = time.monotonic()
                 jpeg = await bridge.get_frame(cam, denoise=denoise, strict_camera=True)
                 key = bridge._resolve_cam_key(cam, strict=True)
                 received_at = bridge.frame_received_at.get(key, 0)
-                if received_at >= requested_at and time.monotonic() - received_at <= 0.1:
+                if received_at > 0 and 0 <= time.monotonic() - received_at <= 5.0:
                     captured[cam] = key
             else:
                 jpeg = await bridge.get_frame(cam, denoise=denoise)
