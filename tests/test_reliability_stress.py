@@ -95,6 +95,23 @@ def test_fifteen_consecutive_reliability_trials_pass_with_zero_overloads():
         assert trial["motor_overload_trips"] == 0
 
 
+def test_skip_reanchor_passes_with_stock_calibration():
+    report = asyncio.run(
+        run_reliability_stress_test(
+            trials=2,
+            min_reliability=0.90,
+            run_reanchor=False,
+        )
+    )
+    assert report["passed"], report
+    assert report["reanchor"].get("skipped") is True
+    assert report["passed_trials"] == 2
+    assert report["motor_overload_trips"] == 0
+    for trial in report["trials"]:
+        assert trial["judge_perturbation"]["ok"]
+        assert trial["judge_perturbation"]["recovery_action"] == "recalibrated"
+
+
 def test_motor_overload_flag_fails_stress_test(monkeypatch):
     orig_get_state = MockStationBridge.get_state
 

@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from .calib_store import CalibrationStore, resolve_default_calib_path
-from .homography import DEFAULT_MAX_ERROR_M, reanchor_plane
+from .homography import DEFAULT_MAX_ERROR_M, invert_homography_point, reanchor_plane
 from .robo_jev import RoboJevGatekeeper, check_reflex_and_abort, guarded_recover
 from .station_bridge import MockStationBridge, RobotState
 
@@ -117,6 +117,19 @@ def _render_perturbation_frame(
 def _count_motor_overload_trips(state: RobotState) -> list[int]:
     """Return motor IDs reporting a non-zero ST3215 error/overload status flag."""
     return [m.id for m in state.motors if int(m.error_status) != 0]
+
+
+def _world_to_top_pixel(
+    calib: CalibrationStore, x: float, y: float, z: float
+) -> tuple[float, float]:
+    """Project tabletop world (x, y, z) into top camera pixels via H_table or T_world_cam_top."""
+    H_table = calib.data.get("H_table")
+    if H_table is not None:
+        return invert_homography_point(H_table, x, y)
+    px = calib.project_world_to_pixel((x, y, z), "top")
+    if px is None:
+        raise RuntimeError(f"World point ({x:.3f}, {y:.3f}, {z:.3f}) could not project into top camera.")
+    return float(px[0]), float(px[1])
 
 
 def _apply_affine_pt(M: np.ndarray, u: float, v: float) -> list[float]:
@@ -403,13 +416,16 @@ async def _run_single_trial(
 
         # --- Stage 3: Judge Perturbation (mid-flight shift -> <150 ms abort -> guarded_recover) ---
         gatekeeper = RoboJevGatekeeper()
-        ref_u, ref_v = 320.0, 240.0
-        shift_du = rng.choice([-1.0, 1.0]) * rng.uniform(35.0, 55.0)
-        shift_dv = rng.uniform(-18.0, 18.0)
-        shifted_u, shifted_v = ref_u + shift_du, ref_v + shift_dv
+        ref_wx, ref_wy = 0.25, 0.0
+        shift_wx = ref_wx + rng.choice([-1.0, 1.0]) * rng.uniform(0.035, 0.050)
+        shift_wy = ref_wy + rng.uniform(-0.020, 0.020)
+        ref_u, ref_v = _world_to_top_pixel(calib, ref_wx, ref_wy, z_table)
+        shifted_u, shifted_v = _world_to_top_pixel(calib, shift_wx, shift_wy, z_table)
+        frame_w = max(640, int(math.ceil(max(ref_u, shifted_u))) + 160)
+        frame_h = max(480, int(math.ceil(max(ref_v, shifted_v))) + 160)
 
-        frame_before = _render_perturbation_frame(ref_u, ref_v)
-        frame_after = _render_perturbation_frame(shifted_u, shifted_v)
+        frame_before = _render_perturbation_frame(ref_u, ref_v, width=frame_w, height=frame_h)
+        frame_after = _render_perturbation_frame(shifted_u, shifted_v, width=frame_w, height=frame_h)
 
         gatekeeper.arm_watch(frame_before, (ref_u, ref_v), query="keys", camera="top")
         bridge.set_frame_override("top", frame_after)
