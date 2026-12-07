@@ -908,6 +908,7 @@ def _thinking_live_link_ready(link: dict) -> bool:
 async def _play_thinking_idle(stop: asyncio.Event):
     from .ik_mujoco import PlanningError
 
+    global _thinking_observed_bridge
     bridge = await _get_bridge(warmup=False)
     live = isinstance(bridge, LiveStationBridge)
     mock = isinstance(bridge, MockStationBridge)
@@ -981,6 +982,7 @@ async def _play_thinking_idle(stop: asyncio.Event):
                                 try:
                                     applied = await bridge.send_joint_targets(target, max_step=max_step, preflight_start=current)
                                 except PreflightWriteUncertain:
+                                    _thinking_observed_bridge = None
                                     await bridge.abort()
                                     return
                                 try:
@@ -988,6 +990,7 @@ async def _play_thinking_idle(stop: asyncio.Event):
                                 except RuntimeError:
                                     settled = False
                                 if not settled:
+                                    _thinking_observed_bridge = None
                                     if bridge.abort_source is None:
                                         await bridge.abort()
                                     return

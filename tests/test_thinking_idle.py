@@ -10,7 +10,7 @@ import pytest
 from desk_core import mcp_server as server, thinking_idle
 from desk_core.ik_mujoco import MuJoCoPlanner, PlanningError
 from desk_core.llm_plugins import AgentStepResponse, AgentToolCall, run_agent_command
-from desk_core.station_bridge import EStopLatched, LiveStationBridge
+from desk_core.station_bridge import EStopLatched, LiveStationBridge, PreflightWriteUncertain
 
 
 @pytest.fixture
@@ -131,6 +131,45 @@ def test_live_thinking_preflight_requires_distinct_camera_feeds(live_idle_rig):
     async def run():
         assert len(await server.observe()) == 3
         assert server._thinking_observed_bridge is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("uncertain_write", [False, True])
+def test_live_thinking_abort_requires_new_two_camera_preflight(live_idle_rig, monkeypatch, uncertain_write):
+    bridge, state = live_idle_rig
+
+    async def run():
+        await server.observe()
+        assert server._thinking_observed_bridge is bridge
+        await server.update_scene_obstacle("tray", 0.55, 0.4)
+
+        async def send(targets, **kwargs):
+            if uncertain_write:
+                raise PreflightWriteUncertain("unconfirmed idle write")
+            return targets
+
+        async def abort():
+            bridge._aborted = True
+            bridge._abort_source = "manual"
+
+        monkeypatch.setattr(thinking_idle, "gesture", lambda *_: (7, state.motors[6].position + 2))
+        monkeypatch.setattr(bridge, "send_joint_targets", AsyncMock(side_effect=send))
+        monkeypatch.setattr(bridge, "abort", AsyncMock(side_effect=abort))
+        bridge.wait_settle.return_value = False
+        await server._play_thinking_idle(asyncio.Event())
+        bridge.abort.assert_awaited_once()
+        assert server._thinking_observed_bridge is None
+
+        assert bridge.abort_source == "manual"
+        await server.observe(views=["top"])
+        assert bridge.abort_source is None
+        bridge.send_joint_targets.reset_mock()
+        await server._play_thinking_idle(asyncio.Event())
+        bridge.send_joint_targets.assert_not_awaited()
+
+        await server.observe()
+        assert server._thinking_observed_bridge is bridge
 
     asyncio.run(run())
 
