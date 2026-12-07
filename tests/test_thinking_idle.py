@@ -38,7 +38,18 @@ def live_idle_rig(idle_rig, monkeypatch):
         return state
 
     monkeypatch.setattr(bridge, "get_state", get_state)
-    monkeypatch.setattr(bridge, "get_frame", AsyncMock(return_value=b"jpeg"))
+    bridge._cam_map = {"top": "top-camera", "wrist": "wrist-camera"}
+    bridge._frames.update({key: b"cached jpeg" for key in bridge._cam_map.values()})
+    bridge._key_to_qid.update({key: key for key in bridge._cam_map.values()})
+    frame_id = 0
+
+    async def fetch_tail_frames(qid, **kwargs):
+        nonlocal frame_id
+        frame_id += 1
+        return [(qid, b"jpeg", frame_id, frame_id.to_bytes(8, "little"))]
+
+    monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_tail_frames)
+    monkeypatch.setattr(bridge, "get_frame", AsyncMock(wraps=bridge.get_frame))
     monkeypatch.setattr(bridge, "link_status", lambda: {"socket_up": True, "resyncing": False, "rx_age_ms": 2})
     monkeypatch.setattr(bridge, "wait_settle", AsyncMock(return_value=True))
     monkeypatch.setattr(server, "_bridge", bridge)
@@ -87,6 +98,39 @@ def test_live_thinking_needs_a_healthy_observation_and_registered_workspace(live
         await server.update_scene_obstacle("mug", 0.55, -0.4)
         await asyncio.wait_for(server._play_thinking_idle(stop), 5)
         targets.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("cached_view", ["top", "wrist"])
+def test_live_thinking_preflight_rejects_cached_camera_frames(live_idle_rig, monkeypatch, cached_view):
+    bridge, _ = live_idle_rig
+    stale_key = bridge._cam_map[cached_view]
+    fetch = bridge._fetch_tail_frames
+
+    async def fetch_with_stale_camera(qid, **kwargs):
+        if qid == stale_key:
+            return [(qid, b"cached jpeg", 1, b"cached")]
+        return await fetch(qid, **kwargs)
+
+    async def run():
+        bridge._record_frame_receipt(stale_key, b"cached jpeg", 1, b"cached")
+        received_at = bridge.frame_received_at[stale_key]
+        monkeypatch.setattr(bridge, "_fetch_tail_frames", fetch_with_stale_camera)
+        assert len(await server.observe()) == 3
+        assert bridge.frame_received_at[stale_key] == received_at
+        assert server._thinking_observed_bridge is None
+
+    asyncio.run(run())
+
+
+def test_live_thinking_preflight_requires_distinct_camera_feeds(live_idle_rig):
+    bridge, _ = live_idle_rig
+    bridge._cam_map["wrist"] = bridge._cam_map["top"]
+
+    async def run():
+        assert len(await server.observe()) == 3
+        assert server._thinking_observed_bridge is None
 
     asyncio.run(run())
 

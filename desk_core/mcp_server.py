@@ -240,18 +240,22 @@ async def observe(views: list[str] | None = None, denoise: bool = True) -> list:
         ],
     }
     out: list = [json.dumps(summary, indent=2)]
-    captured = set()
+    captured = {}
     for cam in want_views:
         try:
             if full_live_observation and cam in ("top", "wrist"):
+                requested_at = time.monotonic()
                 jpeg = await bridge.get_frame(cam, denoise=denoise, strict_camera=True)
+                key = bridge._resolve_cam_key(cam, strict=True)
+                received_at = bridge.frame_received_at.get(key, 0)
+                if received_at >= requested_at and time.monotonic() - received_at <= 0.1:
+                    captured[cam] = key
             else:
                 jpeg = await bridge.get_frame(cam, denoise=denoise)
             out.append(Image(data=jpeg, format="jpeg"))
-            captured.add(cam)
         except Exception as exc:
             out.append(f"[camera {cam!r} unavailable: {exc}]")
-    if (full_live_observation and {"top", "wrist"} <= captured
+    if (full_live_observation and {"top", "wrist"} <= captured.keys() and captured["top"] != captured["wrist"]
             and bridge.abort_source is None and _thinking_live_link_ready(bridge.link_status())):
         _thinking_observed_bridge = bridge
     return out
