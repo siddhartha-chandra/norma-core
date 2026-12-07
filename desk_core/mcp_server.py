@@ -1866,9 +1866,13 @@ async def unbury_and_fetch(target: str = "keys", execute: bool = False) -> dict:
                 remembered = last[0]
                 history = await store.list_sightings()
                 continue
-            target_radius = next((obj["radius_m"] for name, obj in scene["objects"].items()
-                                  if name.casefold() == label), 0.0)
-            cover = select_cover(remembered, history, visible, _calib.z_table(), target_radius)
+            target_name = next((name for name in scene["objects"] if name.casefold() == label), None)
+            target_obj = scene["objects"].get(target_name)
+            cover = select_cover(
+                remembered, history, visible, _calib.z_table(),
+                target_radius_m=target_obj["radius_m"] if target_obj is not None else 0.0,
+                target_height_m=bridge._obj_height(target_name, target_obj) if target_obj is not None else 0.0,
+            )
             if cover is None:
                 return {**result, "problems": ["No visible cover matches sightings after the target was last seen"]}
             name = cover
